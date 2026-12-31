@@ -46,6 +46,10 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
      ```bash
      php scripts/rbac_yaml_demo.php
      ```
+   - *(Opcional)* También puedes ejecutar el demo programático:
+     ```bash
+     php scripts/rbac_demo.php
+     ```
 
 4. **Ejecución Local (Servidor de Desarrollo)**
    ```bash
@@ -53,6 +57,33 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
    # o bien:
    php -S localhost:8013 -t public/
    ```
+
+## Configuración de Logging
+
+El sistema escribe archivos diarios en `{LOG_PATH}/{LOG_CHANNEL}-{YYYY-MM-DD}.log` y enmascara automáticamente claves sensibles (`password`, `password_hash`, `csrf_token`, `token`, `secret`, etc.) con `[REDACTED]`.
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `LOG_ENABLED` | `true` | Activa o desactiva el logging (`false`, `0`, `off`, `no` usan `NullLogger`) |
+| `LOG_PATH` | `logs` | Directorio de salida (relativo a la raíz del proyecto o absoluto) |
+| `LOG_CHANNEL` | `phpauth` | Prefijo del archivo y nombre del canal |
+| `LOG_LEVEL` | `info` | Nivel mínimo (`debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency`) |
+| `LOG_FORMAT` | `line` | Formato de escritura (`line` o `json` / NDJSON) |
+
+Eventos registrados por componente:
+- `auth.*` (`auth.login.success`, `auth.login.failed`, `auth.logout`, `auth.register.*`, `auth.user.*`, `auth.password.*`)
+- `guard.*` (`guard.access_denied`, `guard.open_redirect_blocked`)
+- `csrf.*` (`csrf.verification_failed`, `csrf.verified`)
+- `rate_limit.*` (`rate_limit.ip_locked`, `rate_limit.user_locked`, `rate_limit.attempt_recorded`, `rate_limit.attempt_record_failed`)
+- `rbac.*` (`rbac.seed.started`, `rbac.seed.completed`, `rbac.seed.error`, permisos, roles y usuarios)
+- `session.*` (`session.expired`, `session.regenerated`)
+- `register.missing_default_role` (`critical`)
+
+También puedes inyectar un logger personalizado que implemente `PhpAuth\Logging\LoggerInterface`:
+```php
+$manager = AuthRbac::getInstance();
+$manager->setLogger($customLogger);
+```
 
 ## Pruebas de Uso
 1. Entra a `http://localhost:8013/register.php` y regístrate. El sistema asigna dinámicamente el rol `cliente` (sin el permiso `view_dashboard`).
@@ -80,4 +111,14 @@ $manager->guard()->requireCan('manage_users', '/login.php');
 
 // (Opcional) Registra eventos en el logger configurado
 $manager->logger()->info('accion.personalizada', ['user_id' => $_SESSION['user_id'] ?? null]);
+```
+
+## Verificación y Calidad de Código
+
+```bash
+composer test          # Ejecuta las 137 pruebas unitarias (PHPUnit ^11.5)
+composer phpstan       # Análisis estático nivel 6 en src/ y tests/ (PHPStan ^2.1)
+composer psalm         # Análisis estático nivel 8 en src/ (Psalm ^6.15)
+composer phpcs-detail  # Verificación de estilo PSR-12 en src/
+composer phpcs-fixer   # Auto-corrección PSR-12 en src/
 ```
