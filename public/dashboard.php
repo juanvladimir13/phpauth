@@ -14,7 +14,7 @@ $manager->guard()->requireLogin('/login.php');
 // $manager->guard()->requireRole('admin', '/login.php');
 
 // Requerimos el permiso granular 'view_dashboard'
-$manager->guard()->requireCan('view_dashboard', '/login.php');
+$manager->guard()->requireCan('view_dashboard', '/forbidden.php', '/login.php');
 
 // Si la petición es API (Accept: application/json), devolvemos JSON
 if (Guard::isJsonRequest()) {

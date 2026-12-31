@@ -20,7 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
-        echo 'Token CSRF inválido. Posible ataque detectado.';
+        echo '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Error CSRF</title></head><body>';
+        echo '<h2>Error de seguridad (403)</h2>';
+        echo '<p>Token CSRF inválido. Posible ataque detectado o sesión expirada.</p>';
+        echo '<p><a href="login.php">Volver a Iniciar Sesión</a></p>';
+        echo '</body></html>';
         exit;
     }
 

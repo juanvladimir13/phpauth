@@ -47,7 +47,11 @@
     }
 
     // Inactividad
-    if (isset($_SESSION['last_activity']) && (time() - (int)$_SESSION['last_activity'] > $timeout)) {
+    if (
+        session_status() === PHP_SESSION_ACTIVE
+        && isset($_SESSION['last_activity'])
+        && (time() - (int)$_SESSION['last_activity'] > $timeout)
+    ) {
         if (class_exists(\PhpAuth\AuthRbac::class)) {
             \PhpAuth\AuthRbac::getInstance()->logger()->info('session.expired', [
                 'user_id' => $_SESSION['user_id'] ?? null,
@@ -59,6 +63,11 @@
         session_destroy();
         session_start();
     }
+
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
     $_SESSION['last_activity'] = time();
 
     // Session fixation mitigation: regenerar ID

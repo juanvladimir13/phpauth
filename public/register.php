@@ -21,7 +21,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
-        echo 'Token CSRF inválido.';
+        echo '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Error CSRF</title></head><body>';
+        echo '<h2>Error de seguridad (403)</h2>';
+        echo '<p>Token CSRF inválido o sesión expirada.</p>';
+        echo '<p><a href="register.php">Volver a Registro</a></p>';
+        echo '</body></html>';
         exit;
     }
 
@@ -37,15 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($username === '' || mb_strlen($username) > 50) {
         $error = 'El nombre de usuario es obligatorio y no debe superar los 50 caracteres.';
         $statusCode = 400;
-        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
     } elseif (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'El formato de email no es válido.';
         $statusCode = 400;
-        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
     } elseif (strlen($password) < 8) {
         $error = 'La contraseña debe tener al menos 8 caracteres.';
         $statusCode = 400;
-        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
     } else {
         $clienteRole = $manager->rbac()->getRoleModel()->findByName('cliente');
         if ($clienteRole === null) {

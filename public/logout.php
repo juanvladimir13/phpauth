@@ -18,7 +18,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['error' => 'Token CSRF inválido']);
             exit;
         }
-        header('Location: /login.php');
+        echo '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Error CSRF</title></head><body>';
+        echo '<h2>Error de seguridad (403)</h2>';
+        echo '<p>Token CSRF inválido. Vuelve a intentarlo desde la página anterior.</p>';
+        echo '<p><a href="/login.php">Ir a Iniciar Sesión</a></p>';
+        echo '</body></html>';
         exit;
     }
 
