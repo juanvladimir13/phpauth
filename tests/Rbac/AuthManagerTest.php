@@ -7,6 +7,7 @@ use PhpAuth\Models\Role;
 use PhpAuth\Models\User;
 use PhpAuth\Rbac\AuthManager;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class AuthManagerTest extends TestCase
 {
@@ -121,6 +122,68 @@ YAML;
             $manager->seed($tempFile, verbose: false);
         } finally {
             unlink($tempFile);
+        }
+    }
+
+    public function testSeedLogsLifecycleEvents(): void
+    {
+        $tempFile = tempnam(sys_get_temp_dir(), 'log_rbac_');
+        $yaml = <<<YAML
+permissions:
+  - view_dashboard
+roles:
+  admin:
+    - view_dashboard
+users:
+  - username: juan_admin
+    email: juan@example.com
+    password: secret123
+    role: admin
+YAML;
+        file_put_contents($tempFile, $yaml);
+
+        $logger = new InMemoryLogger();
+        $permMock = $this->createMock(Permission::class);
+        $permMock->method('findByName')->willReturn(null);
+        $permMock->method('create')->willReturn(1);
+
+        $roleMock = $this->createMock(Role::class);
+        $roleMock->method('findByName')->willReturn(null);
+        $roleMock->method('create')->willReturn(1);
+        $roleMock->method('getPermissions')->willReturn([]);
+        $roleMock->method('assignPermission')->willReturn(true);
+
+        $userMock = $this->createMock(User::class);
+        $userMock->method('findByUsername')->willReturn(null);
+        $userMock->method('findByEmail')->willReturn(null);
+        $userMock->method('createUser')->willReturn(1);
+
+        $manager = new AuthManager($roleMock, $permMock, $userMock, $logger);
+
+        try {
+            $manager->seed($tempFile, verbose: false);
+        } finally {
+            unlink($tempFile);
+        }
+
+        $this->assertTrue($logger->hasRecord('info', 'rbac.seed.started'));
+        $this->assertTrue($logger->hasRecord('info', 'rbac.permission.created'));
+        $this->assertTrue($logger->hasRecord('info', 'rbac.role.created'));
+        $this->assertTrue($logger->hasRecord('info', 'rbac.role_permission.assigned'));
+        $this->assertTrue($logger->hasRecord('info', 'rbac.user.created'));
+        $this->assertTrue($logger->hasRecord('info', 'rbac.seed.completed'));
+    }
+
+    public function testSeedLogsErrorWhenFileMissing(): void
+    {
+        $logger = new InMemoryLogger();
+        $manager = new AuthManager(logger: $logger);
+
+        try {
+            $manager->seed('missing_file.yml');
+            $this->fail('Expected InvalidArgumentException');
+        } catch (\InvalidArgumentException) {
+            $this->assertTrue($logger->hasRecord('error', 'rbac.seed.error'));
         }
     }
 

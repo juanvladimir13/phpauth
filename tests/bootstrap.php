@@ -2,6 +2,8 @@
 
 require __DIR__ . '/../vendor/autoload.php';
 
+putenv('LOG_ENABLED=false');
+
 set_error_handler(function ($severity, $message, $file, $line) {
     if (strpos($message, 'pg_connect') !== false) {
         return true;

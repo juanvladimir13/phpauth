@@ -6,7 +6,7 @@
 - psalm: `composer psalm` — level 8 (Psalm ^6.15), PHP 8.4 minimum target, scans `src` only
 - phpcs: `composer phpcs` (summary) / `composer phpcs-detail` (full) — PSR12, 4-space indent
 - php-cs-fixer: `composer phpcs-fixer` — PSR12 auto-fix on `src`
-- phpunit: `composer test` — runs 119 unit tests (PHPUnit ^11.5)
+- phpunit: `composer test` — runs 137 unit tests (PHPUnit ^11.5)
 
 ## Dev server
 
@@ -21,20 +21,22 @@
 
 ## Project structure
 
-- `src/` — 10 files:
-  - `AuthRbac.php` — Singleton facade: `auth()`, `guard()`, `rateLimiter()`, `rbac()`, `csrfToken()`/`csrfVerify()`
+- `src/` — 15 files:
+  - `AuthRbac.php` — Singleton facade: `auth()`, `guard()`, `rateLimiter()`, `rbac()`, `logger()`/`setLogger()`, `csrfToken()`/`csrfVerify()`
   - `Controllers/Auth.php` — Login, logout, register (`password_hash` ARGON2ID), profile & password updates
   - `Controllers/Csrf.php` — CSRF token generation (`random_bytes`) and single-use verification (`hash_equals`)
   - `Controllers/Guard.php` — Middleware: `requireLogin`, `requireRole`, `requireCan`, `isJsonRequest` (RBAC verified in DB)
   - `Controllers/RateLimiter.php` — Rate limiting by IP and username (default 5 attempts / 15 min lockout)
+  - `Logging/` — Zero-dependency PSR-3-styled logging (`LoggerInterface`, `AbstractLogger`, `NullLogger`, `LogLevel`, `FileLogger`) with daily files, `line`/`json` formats, secret redaction, and CRLF sanitization
   - `Models/User.php`, `Role.php`, `Permission.php`, `LoginAttempt.php`
   - `Rbac/AuthManager.php` — YAML-based RBAC seeder (roles, permissions, users)
 - `auth/` — `session.php` (httponly, samesite=Lax, timeout, regeneration), `schema.sql` (idempotent, `TIMESTAMPTZ`), `rbac.yml`
 - `public/` — 4 entry points: `login.php`, `register.php`, `logout.php`, `dashboard.php`
 - `scripts/` — 2 entry points (CLI): `rbac_demo.php`, `rbac_yaml_demo.php`
-- `tests/` — 119 unit tests (phpunit ^11.5):
-  - `AuthRbacTest.php` — singleton, lazy loading, keyed rate limiters, delegation
+- `tests/` — 137 unit tests (phpunit ^11.5):
+  - `AuthRbacTest.php` — singleton, lazy loading, keyed rate limiters, logger propagation, delegation
   - `Controllers/AuthTest.php`, `CsrfTest.php`, `GuardTest.php`, `RateLimiterTest.php`
+  - `Logging/FileLoggerTest.php`, `Support/InMemoryLogger.php`
   - `Models/UserTest.php`, `RoleTest.php`, `PermissionTest.php`, `LoginAttemptTest.php`
   - `Rbac/AuthManagerTest.php`
 

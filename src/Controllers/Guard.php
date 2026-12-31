@@ -2,11 +2,14 @@
 
 namespace PhpAuth\Controllers;
 
+use PhpAuth\Logging\LoggerInterface;
+use PhpAuth\Logging\NullLogger;
 use PhpAuth\Models\User;
 
 class Guard
 {
     private User $user;
+    private LoggerInterface $logger;
 
     /** @var callable(int, ?string, ?string): void|null */
     private $responseHandler;
@@ -14,10 +17,19 @@ class Guard
     /**
      * @param callable(int, ?string, ?string): void|null $responseHandler
      */
-    public function __construct(?User $user = null, ?callable $responseHandler = null)
-    {
+    public function __construct(
+        ?User $user = null,
+        ?callable $responseHandler = null,
+        ?LoggerInterface $logger = null
+    ) {
         $this->user = $user ?? new User();
         $this->responseHandler = $responseHandler;
+        $this->logger = $logger ?? new NullLogger();
+    }
+
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
     }
 
     public function requireLogin(string $redirectUrl = '/login.php'): void
@@ -35,7 +47,7 @@ class Guard
         }
 
         if (!$this->user->hasRole((int)($_SESSION['user_id'] ?? 0), $role)) {
-            $this->deny(403, $redirectUrl, '/login.php', 'Acceso denegado. Rol insuficiente.');
+            $this->deny(403, $redirectUrl, '/login.php', 'Acceso denegado. Rol insuficiente.', 'role', $role);
         }
     }
 
@@ -49,7 +61,7 @@ class Guard
         }
 
         if (!$this->user->hasPermission((int)($_SESSION['user_id'] ?? 0), $permission)) {
-            $this->deny(403, $redirectUrl, '/login.php', 'Acceso denegado. Falta permiso.');
+            $this->deny(403, $redirectUrl, '/login.php', 'Acceso denegado. Falta permiso.', 'permission', $permission);
         }
     }
 
@@ -69,7 +81,7 @@ class Guard
     {
         $userId = (int)($_SESSION['user_id'] ?? 0);
         if ($userId <= 0 || !$this->user->isActive($userId)) {
-            $this->deny(401, $redirectUrl, '/login.php', 'No autorizado');
+            $this->deny(401, $redirectUrl, '/login.php', 'No autorizado', 'login');
             return false;
         }
 
@@ -82,15 +94,37 @@ class Guard
             return $url;
         }
 
+        $this->logger->warning('guard.open_redirect_blocked', [
+            'attempted_url' => $url,
+            'fallback_url' => $default,
+            'ip' => $this->clientIp(),
+        ]);
+
         return $default;
     }
 
-    private function deny(int $statusCode, string $redirectUrl, string $defaultRedirect, string $jsonError): void
-    {
+    private function deny(
+        int $statusCode,
+        string $redirectUrl,
+        string $defaultRedirect,
+        string $jsonError,
+        string $check,
+        ?string $required = null
+    ): void {
         $isApi = self::isJsonRequest();
         $safeRedirect = $isApi ? null : $this->sanitizeRedirectUrl($redirectUrl, $defaultRedirect);
         $jsonBody = $isApi ? json_encode(['error' => $jsonError]) : null;
         $payload = is_string($jsonBody) ? $jsonBody : null;
+
+        $this->logger->warning('guard.access_denied', [
+            'check' => $check,
+            'status' => $statusCode,
+            'user_id' => (int)($_SESSION['user_id'] ?? 0),
+            'required' => $required,
+            'uri' => is_string($_SERVER['REQUEST_URI'] ?? null) ? $_SERVER['REQUEST_URI'] : null,
+            'ip' => $this->clientIp(),
+            'is_api' => $isApi,
+        ]);
 
         if ($this->responseHandler !== null) {
             ($this->responseHandler)($statusCode, $safeRedirect, $payload);
@@ -104,7 +138,12 @@ class Guard
             exit;
         }
 
-        header('Location: ' . $this->sanitizeRedirectUrl($redirectUrl, $defaultRedirect));
+        header('Location: ' . $safeRedirect);
         exit;
+    }
+
+    private function clientIp(): ?string
+    {
+        return is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null;
     }
 }

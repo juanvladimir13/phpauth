@@ -18,6 +18,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
   - Protección activa contra **CSRF** mediante validación de tokens únicos de un solo uso con `hash_equals`.
   - Prevención de ataques de **fuerza bruta** (Rate Limiting por IP y por usuario).
   - Timeout por inactividad de sesión configurable vía `SESSION_TIMEOUT`.
+  - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios, niveles configurables, formato `line`/`json`, sanitización CRLF y enmascarado automático de credenciales y tokens.
 
 ## Casos de Uso Soportados
 - Paneles de administración o portales en HTML directo (Views tradicionales).
@@ -38,7 +39,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
      ```bash
      cp .env.example .env
      ```
-   - Edita el archivo `.env` configurando los datos de tu conexión PostgreSQL y `SESSION_TIMEOUT`.
+   - Edita el archivo `.env` configurando los datos de tu conexión PostgreSQL, `SESSION_TIMEOUT` y las opciones de logging (`LOG_ENABLED`, `LOG_PATH`, `LOG_CHANNEL`, `LOG_LEVEL`, `LOG_FORMAT`).
 
 3. **Datos Iniciales (Seeder RBAC)**
    - Ejecuta el seeder YAML para crear permisos, roles (incluido `cliente` sin privilegios) y usuarios de ejemplo:
@@ -76,4 +77,7 @@ $manager->guard()->requireRole('admin', '/login.php');
 
 // (Opcional) Protege por permiso granular (verificado en BD)
 $manager->guard()->requireCan('manage_users', '/login.php');
+
+// (Opcional) Registra eventos en el logger configurado
+$manager->logger()->info('accion.personalizada', ['user_id' => $_SESSION['user_id'] ?? null]);
 ```

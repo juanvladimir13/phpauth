@@ -4,6 +4,7 @@ namespace Tests\Controllers;
 
 use PhpAuth\Controllers\Csrf;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class CsrfTest extends TestCase
 {
@@ -77,5 +78,21 @@ class CsrfTest extends TestCase
         $this->assertTrue(Csrf::verifyToken($token));
         $this->assertArrayNotHasKey('csrf_token', $_SESSION);
         $this->assertFalse(Csrf::verifyToken($token));
+    }
+
+    public function testVerifyTokenLogsWithoutLeakingRawToken(): void
+    {
+        $logger = new InMemoryLogger();
+        $token = Csrf::generateToken();
+
+        $this->assertFalse(Csrf::verifyToken('wrong-secret-token', $logger));
+        $this->assertTrue($logger->hasRecord('warning', 'csrf.verification_failed'));
+
+        $this->assertTrue(Csrf::verifyToken($token, $logger));
+        $this->assertTrue($logger->hasRecord('debug', 'csrf.verified'));
+
+        $encoded = (string)json_encode($logger->records());
+        $this->assertStringNotContainsString($token, $encoded);
+        $this->assertStringNotContainsString('wrong-secret-token', $encoded);
     }
 }

@@ -48,6 +48,13 @@
 
     // Inactividad
     if (isset($_SESSION['last_activity']) && (time() - (int)$_SESSION['last_activity'] > $timeout)) {
+        if (class_exists(\PhpAuth\AuthRbac::class)) {
+            \PhpAuth\AuthRbac::getInstance()->logger()->info('session.expired', [
+                'user_id' => $_SESSION['user_id'] ?? null,
+                'timeout' => $timeout,
+                'ip' => is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null,
+            ]);
+        }
         session_unset();
         session_destroy();
         session_start();
@@ -58,8 +65,20 @@
     if (!isset($_SESSION['last_regeneration'])) {
         session_regenerate_id(true);
         $_SESSION['last_regeneration'] = time();
+        if (class_exists(\PhpAuth\AuthRbac::class)) {
+            \PhpAuth\AuthRbac::getInstance()->logger()->debug('session.regenerated', [
+                'reason' => 'initial',
+                'user_id' => $_SESSION['user_id'] ?? null,
+            ]);
+        }
     } elseif (time() - (int)$_SESSION['last_regeneration'] > 300) { // Cada 5 min
         session_regenerate_id(false);
         $_SESSION['last_regeneration'] = time();
+        if (class_exists(\PhpAuth\AuthRbac::class)) {
+            \PhpAuth\AuthRbac::getInstance()->logger()->debug('session.regenerated', [
+                'reason' => 'periodic',
+                'user_id' => $_SESSION['user_id'] ?? null,
+            ]);
+        }
     }
 })();

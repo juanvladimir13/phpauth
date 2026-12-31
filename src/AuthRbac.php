@@ -6,6 +6,8 @@ use PhpAuth\Controllers\Auth;
 use PhpAuth\Controllers\Csrf;
 use PhpAuth\Controllers\Guard;
 use PhpAuth\Controllers\RateLimiter;
+use PhpAuth\Logging\FileLogger;
+use PhpAuth\Logging\LoggerInterface;
 use PhpAuth\Rbac\AuthManager;
 
 /**
@@ -19,6 +21,7 @@ use PhpAuth\Rbac\AuthManager;
  *   AuthRbac::csrfToken();
  *   $manager->rateLimiter()->isLockedOut($ip);
  *   $manager->rbac()->seed();
+ *   $manager->logger()->info('evento');
  */
 class AuthRbac
 {
@@ -30,6 +33,7 @@ class AuthRbac
     /** @var array<string, RateLimiter> */
     private array $rateLimiters = [];
     private ?AuthManager $rbacSeeder = null;
+    private ?LoggerInterface $logger = null;
 
     /**
      * Constructor privado — impide instanciación directa.
@@ -79,12 +83,39 @@ class AuthRbac
     }
 
     /**
+     * Logger PSR-3 configurado desde variables de entorno.
+     */
+    public function logger(): LoggerInterface
+    {
+        if ($this->logger === null) {
+            $this->logger = FileLogger::fromEnvironment();
+        }
+
+        return $this->logger;
+    }
+
+    /**
+     * Reemplaza el logger y lo propaga a los componentes ya instanciados.
+     */
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
+
+        $this->auth?->setLogger($logger);
+        $this->guard?->setLogger($logger);
+        foreach ($this->rateLimiters as $rateLimiter) {
+            $rateLimiter->setLogger($logger);
+        }
+        $this->rbacSeeder?->setLogger($logger);
+    }
+
+    /**
      * Controlador de autenticación (login, logout, register).
      */
     public function auth(): Auth
     {
         if ($this->auth === null) {
-            $this->auth = new Auth();
+            $this->auth = new Auth(logger: $this->logger());
         }
 
         return $this->auth;
@@ -96,7 +127,7 @@ class AuthRbac
     public function guard(): Guard
     {
         if ($this->guard === null) {
-            $this->guard = new Guard();
+            $this->guard = new Guard(logger: $this->logger());
         }
 
         return $this->guard;
@@ -115,7 +146,8 @@ class AuthRbac
      */
     public static function csrfVerify(?string $token): bool
     {
-        return Csrf::verifyToken($token);
+        $logger = self::$instance !== null ? self::$instance->logger() : null;
+        return Csrf::verifyToken($token, $logger);
     }
 
     /**
@@ -125,7 +157,7 @@ class AuthRbac
     {
         $key = $maxAttempts . ':' . $lockoutTime;
         if (!isset($this->rateLimiters[$key])) {
-            $this->rateLimiters[$key] = new RateLimiter($maxAttempts, $lockoutTime);
+            $this->rateLimiters[$key] = new RateLimiter($maxAttempts, $lockoutTime, logger: $this->logger());
         }
 
         return $this->rateLimiters[$key];
@@ -137,7 +169,7 @@ class AuthRbac
     public function rbac(): AuthManager
     {
         if ($this->rbacSeeder === null) {
-            $this->rbacSeeder = new AuthManager();
+            $this->rbacSeeder = new AuthManager(logger: $this->logger());
         }
 
         return $this->rbacSeeder;

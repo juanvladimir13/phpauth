@@ -2,6 +2,8 @@
 
 namespace PhpAuth\Rbac;
 
+use PhpAuth\Logging\LoggerInterface;
+use PhpAuth\Logging\NullLogger;
 use PhpAuth\Models\Role;
 use PhpAuth\Models\Permission;
 use PhpAuth\Models\User;
@@ -11,12 +13,23 @@ class AuthManager
     private Role $roleModel;
     private Permission $permModel;
     private User $userModel;
+    private LoggerInterface $logger;
 
-    public function __construct(?Role $roleModel = null, ?Permission $permModel = null, ?User $userModel = null)
-    {
+    public function __construct(
+        ?Role $roleModel = null,
+        ?Permission $permModel = null,
+        ?User $userModel = null,
+        ?LoggerInterface $logger = null
+    ) {
         $this->roleModel = $roleModel ?? new Role();
         $this->permModel = $permModel ?? new Permission();
         $this->userModel = $userModel ?? new User();
+        $this->logger = $logger ?? new NullLogger();
+    }
+
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
     }
 
     public function getRoleModel(): Role
@@ -37,18 +50,25 @@ class AuthManager
     public function seed(?string $yamlFilePath = null, bool $verbose = false): void
     {
         $yamlFilePath = $yamlFilePath ?? dirname(__DIR__, 2) . '/auth/rbac.yml';
+        $this->logger->info('rbac.seed.started', ['file' => $yamlFilePath]);
 
         if (!file_exists($yamlFilePath)) {
-            throw new \InvalidArgumentException("El archivo YAML no existe: {$yamlFilePath}");
+            $message = "El archivo YAML no existe: {$yamlFilePath}";
+            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \InvalidArgumentException($message);
         }
 
         if (!function_exists('yaml_parse_file')) {
-            throw new \RuntimeException("La extensión 'yaml' de PHP no está instalada.");
+            $message = "La extensión 'yaml' de PHP no está instalada.";
+            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
         }
 
         $config = yaml_parse_file($yamlFilePath);
         if ($config === false || !is_array($config)) {
-            throw new \RuntimeException("No se pudo parsear el archivo YAML o el formato es incorrecto.");
+            $message = 'No se pudo parsear el archivo YAML o el formato es incorrecto.';
+            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
         }
 
         /** @var array<int, mixed> $permissions */
@@ -61,6 +81,12 @@ class AuthManager
         $permIds = $this->seedPermissions($permissions, $verbose);
         $roleIds = $this->seedRolesAndAssignPermissions($roles, $permIds, $verbose);
         $this->seedUsers($users, $roleIds, $verbose);
+
+        $this->logger->info('rbac.seed.completed', [
+            'file' => $yamlFilePath,
+            'permissions_count' => count($permIds),
+            'roles_count' => count($roleIds),
+        ]);
     }
 
     /**
@@ -78,13 +104,23 @@ class AuthManager
             $existing = $this->permModel->findByName($name);
             if ($existing) {
                 $permIds[$name] = (int)$existing['id'];
+                $this->logger->debug('rbac.permission.skipped', [
+                    'permission' => $name,
+                    'id' => (int)$existing['id'],
+                ]);
                 $this->log("  [SKIP] Permiso '{$name}' ya existe (id={$existing['id']})\n", $verbose);
             } else {
                 $id = $this->permModel->create($name);
                 if ($id === 0) {
-                    throw new \RuntimeException("No se pudo crear el permiso '{$name}'.");
+                    $message = "No se pudo crear el permiso '{$name}'.";
+                    $this->logger->error('rbac.seed.error', ['permission' => $name, 'message' => $message]);
+                    throw new \RuntimeException($message);
                 }
                 $permIds[$name] = $id;
+                $this->logger->info('rbac.permission.created', [
+                    'permission' => $name,
+                    'id' => $id,
+                ]);
                 $this->log("  [CREADO] Permiso '{$name}' (id={$id})\n", $verbose);
             }
         }
@@ -105,13 +141,23 @@ class AuthManager
             $existing = $this->roleModel->findByName($roleName);
             if ($existing) {
                 $roleIds[$roleName] = (int)$existing['id'];
+                $this->logger->debug('rbac.role.skipped', [
+                    'role' => $roleName,
+                    'id' => (int)$existing['id'],
+                ]);
                 $this->log("  [SKIP] Rol '{$roleName}' ya existe (id={$existing['id']})\n", $verbose);
             } else {
                 $id = $this->roleModel->create($roleName);
                 if ($id === 0) {
-                    throw new \RuntimeException("No se pudo crear el rol '{$roleName}'.");
+                    $message = "No se pudo crear el rol '{$roleName}'.";
+                    $this->logger->error('rbac.seed.error', ['role' => $roleName, 'message' => $message]);
+                    throw new \RuntimeException($message);
                 }
                 $roleIds[$roleName] = $id;
+                $this->logger->info('rbac.role.created', [
+                    'role' => $roleName,
+                    'id' => $id,
+                ]);
                 $this->log("  [CREADO] Rol '{$roleName}' (id={$id})\n", $verbose);
             }
         }
@@ -128,6 +174,10 @@ class AuthManager
             foreach ($permList as $permName) {
                 if (!is_string($permName) || !isset($permIds[$permName])) {
                     $label = is_string($permName) ? $permName : '';
+                    $this->logger->warning('rbac.role_permission.missing_permission', [
+                        'role' => $roleName,
+                        'permission' => $label,
+                    ]);
                     $this->log("  [WARN] Permiso '{$label}' no encontrado, se omite\n", $verbose);
                     continue;
                 }
@@ -137,8 +187,16 @@ class AuthManager
                 } else {
                     $assigned = $this->roleModel->assignPermission($roleId, $permIds[$permName]);
                     if ($assigned) {
+                        $this->logger->info('rbac.role_permission.assigned', [
+                            'role' => $roleName,
+                            'permission' => $permName,
+                        ]);
                         $this->log("  [ASIGNADO] Rol '{$roleName}' → permiso '{$permName}'\n", $verbose);
                     } else {
+                        $this->logger->error('rbac.role_permission.failed', [
+                            'role' => $roleName,
+                            'permission' => $permName,
+                        ]);
                         $this->log("  [ERROR] No se pudo asignar '{$permName}' al rol '{$roleName}'\n", $verbose);
                     }
                 }
@@ -172,6 +230,7 @@ class AuthManager
                 || !is_string($password) || $password === ''
                 || !is_string($roleName) || $roleName === ''
             ) {
+                $this->logger->warning('rbac.user.invalid_config', ['username' => $username]);
                 $this->log("  [ERROR] Configuración de usuario inválida, se omite\n", $verbose);
                 continue;
             }
@@ -181,6 +240,10 @@ class AuthManager
             } else {
                 $existingRole = $this->roleModel->findByName($roleName);
                 if (!$existingRole) {
+                    $this->logger->error('rbac.user.role_not_found', [
+                        'username' => $username,
+                        'role' => $roleName,
+                    ]);
                     $this->log("  [ERROR] Rol '{$roleName}' no existe para el usuario '{$username}'\n", $verbose);
                     continue;
                 }
@@ -189,12 +252,22 @@ class AuthManager
 
             $existingUser = $this->userModel->findByUsername($username);
             if ($existingUser) {
+                $this->logger->debug('rbac.user.skipped', [
+                    'username' => $username,
+                    'reason' => 'username_exists',
+                    'id' => (int)$existingUser['id'],
+                ]);
                 $this->log("  [SKIP] Usuario '{$username}' ya existe (id={$existingUser['id']})\n", $verbose);
                 continue;
             }
 
             $existingEmail = $this->userModel->findByEmail($email);
             if ($existingEmail) {
+                $this->logger->debug('rbac.user.skipped', [
+                    'username' => $username,
+                    'reason' => 'email_exists',
+                    'id' => (int)$existingEmail['id'],
+                ]);
                 $this->log("  [SKIP] Email '{$email}' ya existe (id={$existingEmail['id']})\n", $verbose);
                 continue;
             }
@@ -203,8 +276,17 @@ class AuthManager
             $userId = $this->userModel->createUser($username, $email, $hash, $roleId);
 
             if ($userId !== 0) {
+                $this->logger->info('rbac.user.created', [
+                    'user_id' => $userId,
+                    'username' => $username,
+                    'role' => $roleName,
+                ]);
                 $this->log("  [CREADO] Usuario '{$username}' → rol '{$roleName}' (id={$userId})\n", $verbose);
             } else {
+                $this->logger->error('rbac.user.failed', [
+                    'username' => $username,
+                    'role' => $roleName,
+                ]);
                 $this->log("  [ERROR] No se pudo crear el usuario '{$username}'\n", $verbose);
             }
         }

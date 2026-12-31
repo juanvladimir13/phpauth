@@ -5,6 +5,7 @@ namespace Tests\Controllers;
 use PhpAuth\Controllers\Auth;
 use PhpAuth\Models\User;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class AuthTest extends TestCase
 {
@@ -355,5 +356,55 @@ class AuthTest extends TestCase
 
         $result = $this->auth->updatePassword(1, 'old', 'new');
         $this->assertFalse($result);
+    }
+
+    public function testAuthLogsKeyEventsWithoutLeakingPasswords(): void
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+        $logger = new InMemoryLogger();
+        $password = 'super-secret-pass';
+
+        $userMock = $this->createMock(User::class);
+        $userMock->method('findByUsername')
+            ->willReturn([
+                'id' => '9',
+                'username' => 'maria',
+                'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
+                'role_name' => 'admin',
+                'activo' => 't',
+            ]);
+        $userMock->method('updateLastAccess')->willReturn(true);
+        $userMock->method('createUser')->willReturn(10);
+        $userMock->method('find')->willReturn([
+            'id' => 9,
+            'username' => 'maria',
+            'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
+            'editable' => 't',
+        ]);
+        $userMock->method('updateUser')->willReturn(true);
+        $userMock->method('updatePassword')->willReturn(true);
+
+        $auth = new Auth($userMock, $logger);
+
+        $this->assertTrue($auth->login('maria', $password));
+        $this->assertFalse($auth->login('maria', 'wrong-pass'));
+        $this->assertTrue($auth->register('maria2', 'maria2@example.com', $password, 2));
+        $this->assertTrue($auth->updateUser(9, ['username' => 'maria_new']));
+        $this->assertTrue($auth->updatePassword(9, $password, 'new-secret-pass'));
+        $auth->logout();
+
+        $this->assertTrue($logger->hasRecord('info', 'auth.login.success'));
+        $this->assertTrue($logger->hasRecord('warning', 'auth.login.failed'));
+        $this->assertTrue($logger->hasRecord('info', 'auth.register.success'));
+        $this->assertTrue($logger->hasRecord('info', 'auth.user.updated'));
+        $this->assertTrue($logger->hasRecord('notice', 'auth.password.updated'));
+        $this->assertTrue($logger->hasRecord('info', 'auth.logout'));
+
+        $encoded = (string)json_encode($logger->records());
+        $this->assertStringNotContainsString($password, $encoded);
+        $this->assertStringNotContainsString('wrong-pass', $encoded);
+        $this->assertStringNotContainsString('new-secret-pass', $encoded);
     }
 }

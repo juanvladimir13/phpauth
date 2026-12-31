@@ -7,8 +7,10 @@ use PhpAuth\Controllers\Auth;
 use PhpAuth\Controllers\Csrf;
 use PhpAuth\Controllers\Guard;
 use PhpAuth\Controllers\RateLimiter;
+use PhpAuth\Logging\LoggerInterface;
 use PhpAuth\Rbac\AuthManager;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class AuthRbacTest extends TestCase
 {
@@ -170,5 +172,36 @@ class AuthRbacTest extends TestCase
         $this->assertNotSame($manager->guard(), $manager->rateLimiter());
         $this->assertNotSame($manager->guard(), $manager->rbac());
         $this->assertNotSame($manager->rateLimiter(), $manager->rbac());
+    }
+
+    public function testLoggerReturnsLoggerInterface(): void
+    {
+        $manager = AuthRbac::getInstance();
+
+        $this->assertInstanceOf(LoggerInterface::class, $manager->logger());
+    }
+
+    public function testSetLoggerPropagatesToExistingComponentsAndCsrfVerify(): void
+    {
+        $manager = AuthRbac::getInstance();
+        // Instantiate components before calling setLogger()
+        $auth = $manager->auth();
+        $manager->guard();
+        $rateLimiter = $manager->rateLimiter();
+        $manager->rbac();
+
+        $spy = new InMemoryLogger();
+        $manager->setLogger($spy);
+
+        $this->assertSame($spy, $manager->logger());
+
+        $auth->logout();
+        $this->assertTrue($spy->hasRecord('info', 'auth.logout'));
+
+        $rateLimiter->recordAttempt('juan', '127.0.0.1', false);
+        $this->assertTrue($spy->hasRecord('error', 'rate_limit.attempt_record_failed'));
+
+        $this->assertFalse(AuthRbac::csrfVerify('invalid-token'));
+        $this->assertTrue($spy->hasRecord('warning', 'csrf.verification_failed'));
     }
 }

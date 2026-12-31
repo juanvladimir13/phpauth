@@ -49,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $clienteRole = $manager->rbac()->getRoleModel()->findByName('cliente');
         if ($clienteRole === null) {
+            $manager->logger()->critical('register.missing_default_role', ['role' => 'cliente']);
             $error = 'Configuración de roles incompleta. Contacta al administrador.';
             $statusCode = 500;
         } elseif ($manager->auth()->register($username, $email, $password, (int)$clienteRole['id'])) {

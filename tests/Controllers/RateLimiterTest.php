@@ -5,6 +5,7 @@ namespace Tests\Controllers;
 use PhpAuth\Controllers\RateLimiter;
 use PhpAuth\Models\LoginAttempt;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class RateLimiterTest extends TestCase
 {
@@ -136,5 +137,26 @@ class RateLimiterTest extends TestCase
         $customLimiter = new RateLimiter(10, 1800, $loginAttemptMock);
 
         $this->assertFalse($customLimiter->isLockedOut('127.0.0.1'));
+    }
+
+    public function testLogsLockoutsAndAttemptResults(): void
+    {
+        $logger = new InMemoryLogger();
+        $loginAttemptMock = $this->createMock(LoginAttempt::class);
+        $loginAttemptMock->method('countFailedByIp')->willReturn(3);
+        $loginAttemptMock->method('countFailedByUsername')->willReturn(3);
+        $loginAttemptMock->method('record')->willReturnOnConsecutiveCalls(true, false);
+
+        $rateLimiter = new RateLimiter(3, 900, $loginAttemptMock, $logger);
+
+        $this->assertTrue($rateLimiter->isLockedOut('10.0.0.5'));
+        $this->assertTrue($rateLimiter->isUserLockedOut('carlos'));
+        $this->assertTrue($rateLimiter->recordAttempt('carlos', '10.0.0.5', false));
+        $this->assertFalse($rateLimiter->recordAttempt('carlos', '10.0.0.5', false));
+
+        $this->assertTrue($logger->hasRecord('warning', 'rate_limit.ip_locked'));
+        $this->assertTrue($logger->hasRecord('warning', 'rate_limit.user_locked'));
+        $this->assertTrue($logger->hasRecord('debug', 'rate_limit.attempt_recorded'));
+        $this->assertTrue($logger->hasRecord('error', 'rate_limit.attempt_record_failed'));
     }
 }

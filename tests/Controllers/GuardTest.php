@@ -5,6 +5,7 @@ namespace Tests\Controllers;
 use PhpAuth\Controllers\Guard;
 use PhpAuth\Models\User;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\InMemoryLogger;
 
 class GuardTest extends TestCase
 {
@@ -226,5 +227,23 @@ class GuardTest extends TestCase
 
         $_SERVER['HTTP_ACCEPT'] = 'text/html';
         $this->assertFalse(Guard::isJsonRequest());
+    }
+
+    public function testLogsAccessDeniedAndOpenRedirectBlocked(): void
+    {
+        $logger = new InMemoryLogger();
+        $userMock = $this->createMock(User::class);
+        $guard = new Guard(
+            $userMock,
+            function (int $status, ?string $redirect, ?string $body): void {
+                $this->captured = ['status' => $status, 'redirect' => $redirect, 'body' => $body];
+            },
+            $logger
+        );
+
+        $guard->requireLogin('//evil.com');
+
+        $this->assertTrue($logger->hasRecord('warning', 'guard.open_redirect_blocked'));
+        $this->assertTrue($logger->hasRecord('warning', 'guard.access_denied'));
     }
 }

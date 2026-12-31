@@ -7,7 +7,8 @@
 - Before committing, run `composer phpcs-fixer` to apply auto-fixes for PSR-12.
 - The dev server can be started with `composer start` on port 8013.
 - `auth/session.php` handles session security (httponly, samesite=Lax, timeout, regeneration).
-- Use `\PhpAuth\AuthRbac::getInstance()` to access the facade for `$auth`, `$guard`, `$rateLimiter`, and `$rbac`.
+- Use `\PhpAuth\AuthRbac::getInstance()` to access the facade for `$auth`, `$guard`, `$rateLimiter`, `$rbac`, and `$logger`.
+- Logging uses the self-contained `PhpAuth\Logging\*` contract (configured via `LOG_*` env vars, defaulting to `logs/phpauth-YYYY-MM-DD.log`). Never log raw passwords, hashes, or CSRF tokens.
 - Use `\PhpAuth\AuthRbac::csrfToken()` / `\PhpAuth\AuthRbac::csrfVerify()` in forms/endpoints.
 - SQL schema is in `auth/schema.sql`; seed data is in `auth/rbac.yml` (loaded via `php scripts/rbac_yaml_demo.php`).
 - External dependency: `juanvladimir13/postgres-database` using `ext-pgsql` (`pg_query_params`).
