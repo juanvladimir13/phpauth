@@ -116,6 +116,9 @@ class FileLoggerTest extends TestCase
                 'secret' => 'inner-secret',
                 'safe' => 'visible',
             ],
+            'user_password' => 'compound-pass',
+            'access_token' => 'compound-token',
+            'x-api-key' => 'compound-key',
         ]);
 
         $raw = (string)file_get_contents($logger->getCurrentLogFile());
@@ -123,6 +126,9 @@ class FileLoggerTest extends TestCase
         $this->assertStringNotContainsString('$argon2id$hash', $raw);
         $this->assertStringNotContainsString('raw-csrf', $raw);
         $this->assertStringNotContainsString('inner-secret', $raw);
+        $this->assertStringNotContainsString('compound-pass', $raw);
+        $this->assertStringNotContainsString('compound-token', $raw);
+        $this->assertStringNotContainsString('compound-key', $raw);
 
         $lines = file($logger->getCurrentLogFile(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         $this->assertIsArray($lines);

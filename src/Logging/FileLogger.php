@@ -33,6 +33,18 @@ class FileLogger extends AbstractLogger
     ];
 
     /** @var array<int, string> */
+    private const SENSITIVE_SUBSTRINGS = [
+        'password',
+        'passwd',
+        'secret',
+        'token',
+        'api_key',
+        'api-key',
+        'authorization',
+        'cookie',
+    ];
+
+    /** @var array<int, string> */
     private const FORMATS = ['line', 'json'];
 
     private string $directory;
@@ -184,7 +196,7 @@ class FileLogger extends AbstractLogger
     {
         $result = [];
         foreach ($context as $key => $value) {
-            if (is_string($key) && in_array(strtolower($key), self::SENSITIVE_KEYS, true)) {
+            if (is_string($key) && $this->isSensitiveKey($key)) {
                 $result[$key] = '[REDACTED]';
                 continue;
             }
@@ -193,6 +205,22 @@ class FileLogger extends AbstractLogger
         }
 
         return $result;
+    }
+
+    private function isSensitiveKey(string $key): bool
+    {
+        $normalized = strtolower($key);
+        if (in_array($normalized, self::SENSITIVE_KEYS, true)) {
+            return true;
+        }
+
+        foreach (self::SENSITIVE_SUBSTRINGS as $needle) {
+            if (str_contains($normalized, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function sanitizeValue(mixed $value): mixed
