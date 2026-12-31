@@ -18,7 +18,6 @@ class RoleTest extends TestCase
     public function testTableNameIsPublicRoles(): void
     {
         $reflection = new \ReflectionProperty(Role::class, 'TABLE_NAME');
-        $reflection->setAccessible(true);
 
         $this->assertSame('phpauth.roles', $reflection->getValue($this->role));
     }
@@ -65,9 +64,8 @@ class RoleTest extends TestCase
         $this->assertSame([], $result);
     }
 
-    public function testAssignPermissionReturnsVoidWhenNoDatabase(): void
+    public function testAssignPermissionReturnsFalseWhenNoDatabase(): void
     {
-        $this->expectNotToPerformAssertions();
-        $this->role->assignPermission(1, 1);
+        $this->assertFalse($this->role->assignPermission(1, 1));
     }
 }

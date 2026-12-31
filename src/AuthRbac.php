@@ -27,7 +27,8 @@ class AuthRbac
 
     private ?Auth $auth = null;
     private ?Guard $guard = null;
-    private ?RateLimiter $rateLimiter = null;
+    /** @var array<string, RateLimiter> */
+    private array $rateLimiters = [];
     private ?AuthManager $rbacSeeder = null;
 
     /**
@@ -55,7 +56,18 @@ class AuthRbac
     }
 
     /**
-     * Obtiene la instancia única de AuthManager.
+     * Evita la deserialización de la instancia singleton.
+     *
+     * @param array<mixed> $data
+     * @throws \RuntimeException
+     */
+    public function __unserialize(array $data): void
+    {
+        throw new \RuntimeException('No se puede deserializar un singleton.');
+    }
+
+    /**
+     * Obtiene la instancia única de AuthRbac.
      */
     public static function getInstance(): self
     {
@@ -111,11 +123,12 @@ class AuthRbac
      */
     public function rateLimiter(int $maxAttempts = 5, int $lockoutTime = 900): RateLimiter
     {
-        if ($this->rateLimiter === null) {
-            $this->rateLimiter = new RateLimiter($maxAttempts, $lockoutTime);
+        $key = $maxAttempts . ':' . $lockoutTime;
+        if (!isset($this->rateLimiters[$key])) {
+            $this->rateLimiters[$key] = new RateLimiter($maxAttempts, $lockoutTime);
         }
 
-        return $this->rateLimiter;
+        return $this->rateLimiters[$key];
     }
 
     /**

@@ -1,15 +1,15 @@
 <?php
+
 /**
  * RBAC Demo — Creación de usuarios con roles y permisos granulares
  *
- * Uso: php examples/rbac_demo.php
+ * Uso: php scripts/rbac_demo.php
  *
- * Requiere conexión a PostgreSQL con el schema ejecutado (docs/schema.sql).
+ * Requiere conexión a PostgreSQL con el schema ejecutado (auth/schema.sql).
  * Es seguro ejecutarlo múltiples veces (usa findByName para evitar duplicados).
  */
 
 require_once __DIR__ . '/../vendor/autoload.php';
-require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\Models\Role;
 use PhpAuth\Models\Permission;
@@ -31,6 +31,9 @@ $granularPermissions = [
     'publish_post',
     'view_reports',
     'export_data',
+    'view_dashboard',
+    'manage_users',
+    'manage_roles',
 ];
 
 echo "--- 1. Creando permisos granulares ---\n";
@@ -39,19 +42,17 @@ $permIds = [];
 foreach ($granularPermissions as $name) {
     $existing = $permModel->findByName($name);
     if ($existing) {
-        $permIds[$name] = $existing['id'];
+        $permIds[$name] = (int)$existing['id'];
         echo "  [SKIP] Permiso '{$name}' ya existe (id={$existing['id']})\n";
     } else {
         $id = $permModel->create($name);
+        if ($id === 0) {
+            echo "  [ERROR] No se pudo crear el permiso '{$name}'\n";
+            continue;
+        }
         $permIds[$name] = $id;
         echo "  [CREADO] Permiso '{$name}' (id={$id})\n";
     }
-}
-
-// También necesitamos el permiso existente 'view_dashboard'
-$viewDashboard = $permModel->findByName('view_dashboard');
-if ($viewDashboard) {
-    $permIds['view_dashboard'] = $viewDashboard['id'];
 }
 
 echo "\n";
@@ -75,6 +76,12 @@ $rolesConfig = [
         'view_reports',
         'export_data',
     ],
+    'admin' => [
+        'view_dashboard',
+        'manage_users',
+        'manage_roles',
+    ],
+    'cliente' => [],
 ];
 
 echo "--- 2. Creando roles ---\n";
@@ -83,10 +90,14 @@ $roleIds = [];
 foreach ($rolesConfig as $roleName => $perms) {
     $existing = $roleModel->findByName($roleName);
     if ($existing) {
-        $roleIds[$roleName] = $existing['id'];
+        $roleIds[$roleName] = (int)$existing['id'];
         echo "  [SKIP] Rol '{$roleName}' ya existe (id={$existing['id']})\n";
     } else {
         $id = $roleModel->create($roleName);
+        if ($id === 0) {
+            echo "  [ERROR] No se pudo crear el rol '{$roleName}'\n";
+            continue;
+        }
         $roleIds[$roleName] = $id;
         echo "  [CREADO] Rol '{$roleName}' (id={$id})\n";
     }
@@ -100,9 +111,11 @@ echo "\n";
 echo "--- 3. Asignando permisos a roles ---\n";
 
 foreach ($rolesConfig as $roleName => $perms) {
-    $roleId = $roleIds[$roleName];
+    if (!isset($roleIds[$roleName])) {
+        continue;
+    }
 
-    // Obtener permisos actuales del rol para evitar duplicados
+    $roleId = $roleIds[$roleName];
     $currentPerms = $roleModel->getPermissions($roleId);
     $currentPermNames = array_column($currentPerms, 'name');
 
@@ -180,7 +193,9 @@ foreach ($usersConfig as $cfg) {
 
     if ($userId !== 0) {
         $userData = $userModel->findByUsername($cfg['username']);
-        $createdUsers[] = $userData;
+        if ($userData !== null) {
+            $createdUsers[] = $userData;
+        }
         echo "  [CREADO] Usuario '{$cfg['username']}' → rol '{$cfg['role']}' (id={$userId})\n";
     } else {
         echo "  [ERROR] No se pudo crear el usuario '{$cfg['username']}'\n";
@@ -194,25 +209,17 @@ echo "\n";
 // ──────────────────────────────────────────────
 echo "--- 5. Matriz de permisos por usuario ---\n\n";
 
-$allPermissions = array_merge(
-    $granularPermissions,
-    ['view_dashboard', 'manage_users', 'manage_roles']
-);
-
-// Encabezado de la tabla
 printf("%-20s %-12s", "Usuario", "Rol");
-foreach ($allPermissions as $p) {
+foreach ($granularPermissions as $p) {
     printf(" %-18s", $p);
 }
 echo "\n";
-echo str_repeat('-', 20 + 12 + 19 * count($allPermissions)) . "\n";
+echo str_repeat('-', 20 + 12 + 19 * count($granularPermissions)) . "\n";
 
 foreach ($createdUsers as $user) {
-    $roleName = $roleModel->findByName($user['role_name']);
+    printf("%-20s %-12s", $user['username'], $user['role_name'] ?? 'Sin rol');
 
-    printf("%-20s %-12s", $user['username'], $user['role_name']);
-
-    foreach ($allPermissions as $permName) {
+    foreach ($granularPermissions as $permName) {
         $has = $userModel->hasPermission((int)$user['id'], $permName);
         printf(" %-18s", $has ? '✔' : '—');
     }

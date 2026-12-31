@@ -43,7 +43,7 @@ class AuthTest extends TestCase
             ->with('nonexistent')
             ->willReturn(null);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $this->assertFalse($this->auth->login('nonexistent', 'password'));
     }
@@ -59,16 +59,62 @@ class AuthTest extends TestCase
                 'username' => 'testuser',
                 'password_hash' => password_hash('correct', PASSWORD_ARGON2ID),
                 'role_name' => 'admin',
+                'activo' => 't',
             ]);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $this->assertFalse($this->auth->login('testuser', 'wrong'));
+    }
+
+    public function testLoginReturnsFalseWhenUserIsInactiveStringFalse(): void
+    {
+        $password = 'correct-password';
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('findByUsername')
+            ->with('inactive')
+            ->willReturn([
+                'id' => 2,
+                'username' => 'inactive',
+                'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
+                'role_name' => 'cliente',
+                'activo' => 'f',
+            ]);
+        $userMock->expects($this->never())->method('updateLastAccess');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->login('inactive', $password));
+        $this->assertArrayNotHasKey('user_id', $_SESSION);
+    }
+
+    public function testLoginReturnsFalseWhenUserIsInactiveBoolFalse(): void
+    {
+        $password = 'correct-password';
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('findByUsername')
+            ->with('inactive')
+            ->willReturn([
+                'id' => 2,
+                'username' => 'inactive',
+                'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
+                'role_name' => 'cliente',
+                'activo' => false,
+            ]);
+        $userMock->expects($this->never())->method('updateLastAccess');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->login('inactive', $password));
+        $this->assertArrayNotHasKey('user_id', $_SESSION);
     }
 
     public function testLoginReturnsTrueWithValidCredentials(): void
     {
         session_start();
+        $_SESSION['csrf_token'] = 'old-token';
         $password = 'correct-password';
 
         $userMock = $this->createMock(User::class);
@@ -76,13 +122,18 @@ class AuthTest extends TestCase
             ->method('findByUsername')
             ->with('testuser')
             ->willReturn([
-                'id' => 1,
+                'id' => '1',
                 'username' => 'testuser',
                 'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
                 'role_name' => 'admin',
+                'activo' => 't',
             ]);
+        $userMock->expects($this->once())
+            ->method('updateLastAccess')
+            ->with(1)
+            ->willReturn(true);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->login('testuser', $password);
 
@@ -90,6 +141,7 @@ class AuthTest extends TestCase
         $this->assertSame(1, $_SESSION['user_id']);
         $this->assertSame('testuser', $_SESSION['username']);
         $this->assertSame('admin', $_SESSION['role']);
+        $this->assertArrayNotHasKey('csrf_token', $_SESSION);
     }
 
     public function testRegisterDelegatesToUserModel(): void
@@ -100,14 +152,14 @@ class AuthTest extends TestCase
             ->with(
                 $this->equalTo('newuser'),
                 $this->equalTo('new@example.com'),
-                $this->callback(function ($hash) {
+                $this->callback(function (string $hash): bool {
                     return password_verify('secret123', $hash);
                 }),
                 $this->equalTo(2)
             )
             ->willReturn(5);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->register('newuser', 'new@example.com', 'secret123', 2);
 
@@ -121,17 +173,44 @@ class AuthTest extends TestCase
             ->method('createUser')
             ->willReturn(0);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->register('failuser', 'fail@example.com', 'secret123', 1);
 
         $this->assertFalse($result);
     }
 
+    public function testRegisterReturnsFalseWhenInputInvalid(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('createUser');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->register('', 'valid@example.com', 'secret123', 1));
+        $this->assertFalse($this->auth->register(str_repeat('a', 51), 'valid@example.com', 'secret123', 1));
+        $this->assertFalse($this->auth->register('validuser', 'not-an-email', 'secret123', 1));
+        $this->assertFalse($this->auth->register('validuser', 'valid@example.com', '', 1));
+        $this->assertFalse($this->auth->register('validuser', 'valid@example.com', 'secret123', 0));
+    }
+
     public function testUpdateUserReturnsFalseWhenDataIsEmpty(): void
     {
         $result = $this->auth->updateUser(1, ['invalid_field' => 'val']);
         $this->assertFalse($result);
+    }
+
+    public function testUpdateUserReturnsFalseWhenDataInvalid(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('updateUser');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->updateUser(1, ['username' => '']));
+        $this->assertFalse($this->auth->updateUser(1, ['email' => 'invalid']));
+        $this->assertFalse($this->auth->updateUser(1, ['celular' => str_repeat('1', 16)]));
+        $this->assertFalse($this->auth->updateUser(1, ['activo' => 'yes']));
     }
 
     public function testUpdateUserReturnsFalseWhenUserNotFound(): void
@@ -142,7 +221,22 @@ class AuthTest extends TestCase
             ->with(1)
             ->willReturn([]);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
+
+        $result = $this->auth->updateUser(1, ['username' => 'newname']);
+        $this->assertFalse($result);
+    }
+
+    public function testUpdateUserReturnsFalseWhenUserNotEditable(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(1)
+            ->willReturn(['id' => 1, 'username' => 'oldname', 'editable' => 'f']);
+        $userMock->expects($this->never())->method('updateUser');
+
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->updateUser(1, ['username' => 'newname']);
         $this->assertFalse($result);
@@ -154,15 +248,34 @@ class AuthTest extends TestCase
         $userMock->expects($this->once())
             ->method('find')
             ->with(1)
-            ->willReturn(['id' => 1, 'username' => 'oldname']);
+            ->willReturn(['id' => 1, 'username' => 'oldname', 'editable' => 't']);
         $userMock->expects($this->once())
             ->method('updateUser')
-            ->with(1, ['username' => 'newname']);
+            ->with(1, ['username' => 'newname'])
+            ->willReturn(true);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->updateUser(1, ['username' => 'newname']);
         $this->assertTrue($result);
+    }
+
+    public function testUpdateUserReturnsFalseWhenModelFails(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(1)
+            ->willReturn(['id' => 1, 'username' => 'oldname', 'editable' => 't']);
+        $userMock->expects($this->once())
+            ->method('updateUser')
+            ->with(1, ['username' => 'newname'])
+            ->willReturn(false);
+
+        $this->auth = new Auth($userMock);
+
+        $result = $this->auth->updateUser(1, ['username' => 'newname']);
+        $this->assertFalse($result);
     }
 
     public function testUpdatePasswordReturnsFalseWhenUserNotFound(): void
@@ -173,10 +286,21 @@ class AuthTest extends TestCase
             ->with(1)
             ->willReturn([]);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->updatePassword(1, 'old', 'new');
         $this->assertFalse($result);
+    }
+
+    public function testUpdatePasswordReturnsFalseWhenNewPasswordEmpty(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('find');
+        $userMock->expects($this->never())->method('updatePassword');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->updatePassword(1, 'old', ''));
     }
 
     public function testUpdatePasswordReturnsFalseWhenOldPasswordIncorrect(): void
@@ -187,7 +311,7 @@ class AuthTest extends TestCase
             ->with(1)
             ->willReturn(['id' => 1, 'password_hash' => password_hash('correct', PASSWORD_ARGON2ID)]);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->updatePassword(1, 'wrong', 'new');
         $this->assertFalse($result);
@@ -202,20 +326,34 @@ class AuthTest extends TestCase
             ->willReturn(['id' => 1, 'password_hash' => password_hash('old', PASSWORD_ARGON2ID)]);
         $userMock->expects($this->once())
             ->method('updatePassword')
-            ->with($this->equalTo(1), $this->callback(function ($hash) {
-                return password_verify('new', $hash);
-            }));
+            ->with(
+                $this->equalTo(1),
+                $this->callback(function (string $hash): bool {
+                    return password_verify('new', $hash);
+                })
+            )
+            ->willReturn(true);
 
-        $this->setUserMock($userMock);
+        $this->auth = new Auth($userMock);
 
         $result = $this->auth->updatePassword(1, 'old', 'new');
         $this->assertTrue($result);
     }
 
-    private function setUserMock(User $mock): void
+    public function testUpdatePasswordReturnsFalseWhenModelFails(): void
     {
-        $reflection = new \ReflectionProperty(Auth::class, 'user');
-        $reflection->setAccessible(true);
-        $reflection->setValue($this->auth, $mock);
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(1)
+            ->willReturn(['id' => 1, 'password_hash' => password_hash('old', PASSWORD_ARGON2ID)]);
+        $userMock->expects($this->once())
+            ->method('updatePassword')
+            ->willReturn(false);
+
+        $this->auth = new Auth($userMock);
+
+        $result = $this->auth->updatePassword(1, 'old', 'new');
+        $this->assertFalse($result);
     }
 }

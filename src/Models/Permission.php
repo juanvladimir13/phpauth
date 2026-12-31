@@ -8,12 +8,15 @@ use PGDatabase\Postgres;
 class Permission extends Model
 {
     protected string $TABLE_NAME = 'phpauth.permissions';
+    protected int $id = 0;
 
+    #[\Override]
     public function setRequest(array $request): void
     {
         $this->setValues($request);
     }
 
+    #[\Override]
     public function getData(): array
     {
         return $this->getValues();

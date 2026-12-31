@@ -8,12 +8,15 @@ use PGDatabase\Postgres;
 class Role extends Model
 {
     protected string $TABLE_NAME = 'phpauth.roles';
+    protected int $id = 0;
 
+    #[\Override]
     public function setRequest(array $request): void
     {
         $this->setValues($request);
     }
 
+    #[\Override]
     public function getData(): array
     {
         return $this->getValues();
@@ -33,12 +36,12 @@ class Role extends Model
         return Postgres::insert($this->TABLE_NAME, ['name' => $name]);
     }
 
-    public function assignPermission(int $roleId, int $permissionId): void
+    public function assignPermission(int $roleId, int $permissionId): bool
     {
-        Postgres::insert('phpauth.role_permissions', [
+        return Postgres::insert('phpauth.role_permissions', [
             'role_id' => $roleId,
             'permission_id' => $permissionId,
-        ]);
+        ]) !== 0;
     }
 
     public function getPermissions(int $roleId): array

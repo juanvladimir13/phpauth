@@ -1,37 +1,65 @@
 <?php
+
 // auth/session.php
 
-$timeout = getenv('SESSION_TIMEOUT') ?: 3600; // 1 hora por defecto
+(static function (): void {
+    $rawTimeout = getenv('SESSION_TIMEOUT');
+    if ($rawTimeout === false || $rawTimeout === '') {
+        $envFile = __DIR__ . '/../.env';
+        if (is_readable($envFile)) {
+            $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            if ($lines !== false) {
+                foreach ($lines as $line) {
+                    $line = trim($line);
+                    if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
+                        continue;
+                    }
+                    [$key, $value] = explode('=', $line, 2);
+                    if (trim($key) === 'SESSION_TIMEOUT') {
+                        $rawTimeout = trim($value, " \t\n\r\0\x0B\"'");
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
-ini_set('session.use_only_cookies', 1);
-ini_set('session.use_strict_mode', 1);
+    $timeout = (is_numeric($rawTimeout) && (int)$rawTimeout > 0) ? (int)$rawTimeout : 3600;
 
-session_set_cookie_params([
-    'lifetime' => 0, // La cookie dura hasta cerrar el navegador, pero la sesión expira en el servidor
-    'path' => '/',
-    'domain' => '',
-    'secure' => isset($_SERVER['HTTPS']), // true si usas HTTPS (recomendado en producción)
-    'httponly' => true, // Mitiga XSS
-    'samesite' => 'Lax' // Mitiga CSRF
-]);
+    if (session_status() === PHP_SESSION_NONE) {
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.gc_maxlifetime', (string)$timeout);
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+        $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+            || (($_SERVER['SERVER_PORT'] ?? null) == 443);
 
-// Inactividad
-if (isset($_SESSION['last_activity']) && (time() - $_SESSION['last_activity'] > $timeout)) {
-    session_unset();
-    session_destroy();
-    session_start(); // Iniciar una nueva limpia
-}
-$_SESSION['last_activity'] = time();
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'domain' => '',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
 
-// Session fixation mitigation: regenerar ID
-if (!isset($_SESSION['last_regeneration'])) {
-    session_regenerate_id(true);
-    $_SESSION['last_regeneration'] = time();
-} elseif (time() - $_SESSION['last_regeneration'] > 300) { // Cada 5 min
-    session_regenerate_id(true);
-    $_SESSION['last_regeneration'] = time();
-}
+        session_start();
+    }
+
+    // Inactividad
+    if (isset($_SESSION['last_activity']) && (time() - (int)$_SESSION['last_activity'] > $timeout)) {
+        session_unset();
+        session_destroy();
+        session_start();
+    }
+    $_SESSION['last_activity'] = time();
+
+    // Session fixation mitigation: regenerar ID
+    if (!isset($_SESSION['last_regeneration'])) {
+        session_regenerate_id(true);
+        $_SESSION['last_regeneration'] = time();
+    } elseif (time() - (int)$_SESSION['last_regeneration'] > 300) { // Cada 5 min
+        session_regenerate_id(false);
+        $_SESSION['last_regeneration'] = time();
+    }
+})();

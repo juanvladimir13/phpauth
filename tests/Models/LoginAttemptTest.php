@@ -18,7 +18,6 @@ class LoginAttemptTest extends TestCase
     public function testTableNameIsPublicLoginAttempts(): void
     {
         $reflection = new \ReflectionProperty(LoginAttempt::class, 'TABLE_NAME');
-        $reflection->setAccessible(true);
 
         $this->assertSame('phpauth.login_attempts', $reflection->getValue($this->loginAttempt));
     }
@@ -54,10 +53,9 @@ class LoginAttemptTest extends TestCase
         $this->assertSame('127.0.0.1', $result['ip_address']);
     }
 
-    public function testRecordReturnsVoidWhenNoDatabase(): void
+    public function testRecordReturnsFalseWhenNoDatabase(): void
     {
-        $this->expectNotToPerformAssertions();
-        $this->loginAttempt->record('user', 'ip', true);
+        $this->assertFalse($this->loginAttempt->record('user', 'ip', true));
     }
 
     public function testCountFailedByUsernameReturnsZeroWhenNoDatabase(): void

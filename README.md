@@ -1,42 +1,52 @@
 # PHP Authentication & Authorization System
 
-Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks) con PostgreSQL.
+Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks) con PostgreSQL (`ext-pgsql`).
+
+## Requisitos
+- **PHP >= 8.4**
+- Extensiones: `ext-pgsql`, `ext-yaml`
+- PostgreSQL
 
 ## Funcionalidades
-- **Autenticación**: Registro, Login, Logout y actualización de contraseñas de forma segura.
-- **Autorización (RBAC + Permisos)**: Middleware reusable para proteger rutas por rol o permisos granulares.
+- **Autenticación**: Registro, Login, Logout y actualización de perfil/contraseñas de forma segura.
+- **Autorización (RBAC + Permisos)**: Middleware reusable para proteger rutas por rol o permisos granulares (verificados contra PostgreSQL).
 - **Seguridad Integrada**:
   - `password_hash` con **ARGON2ID**.
-  - Prevención de **SQL Injection** mediante `PDO` Prepared Statements y desactivación de emulación de consultas.
+  - Prevención de **SQL Injection** mediante consultas parametrizadas de `ext-pgsql` (`pg_query_params`).
   - Prevención de **Session Fixation** (`session_regenerate_id`).
   - Mitigación de **XSS y CSRF** con sesiones `httponly` y `samesite=Lax`.
-  - Protección activa contra **CSRF** mediante validación de tokens únicos con `hash_equals`.
-  - Prevención de ataques de **fuerza bruta** (Rate Limiting).
-  - Timeout por inactividad de sesión.
+  - Protección activa contra **CSRF** mediante validación de tokens únicos de un solo uso con `hash_equals`.
+  - Prevención de ataques de **fuerza bruta** (Rate Limiting por IP y por usuario).
+  - Timeout por inactividad de sesión configurable vía `SESSION_TIMEOUT`.
 
 ## Casos de Uso Soportados
 - Paneles de administración o portales en HTML directo (Views tradicionales).
-- Funcionalidades API que devuelven JSON si se detecta la cabecera `Accept: application/json` en los endpoints como `/login.php`, permitiendo la integración con un Frontend SPA / JS.
+- Funcionalidades API que devuelven JSON si se detecta la cabecera `Accept: application/json` en los endpoints (`/login.php`, `/register.php`, `/logout.php`, `/dashboard.php`).
 
 ## Instalación
 
 1. **Base de Datos**
    - Asegúrate de tener PostgreSQL ejecutándose.
    - Crea tu base de datos (por ejemplo, `auth_db`).
-   - Ejecuta el script SQL para inicializar el esquema:
+   - Ejecuta el script SQL para inicializar el esquema (es idempotente):
      ```bash
      psql -U postgres -d auth_db -f auth/schema.sql
      ```
-   *(Nota: `schema.sql` ya incluye los roles `admin`, `cliente` y `soporte`, así como el permiso `view_dashboard`)*
 
 2. **Variables de Entorno**
    - Copia `.env.example` a `.env`:
      ```bash
      cp .env.example .env
      ```
-   - Edita el archivo `.env` configurando los datos de tu conexión PDO hacia PostgreSQL.
+   - Edita el archivo `.env` configurando los datos de tu conexión PostgreSQL y `SESSION_TIMEOUT`.
 
-3. **Ejecución Local (Servidor de Desarrollo)**
+3. **Datos Iniciales (Seeder RBAC)**
+   - Ejecuta el seeder YAML para crear permisos, roles (incluido `cliente` sin privilegios) y usuarios de ejemplo:
+     ```bash
+     php scripts/rbac_yaml_demo.php
+     ```
+
+4. **Ejecución Local (Servidor de Desarrollo)**
    ```bash
    composer start
    # o bien:
@@ -44,26 +54,26 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
    ```
 
 ## Pruebas de Uso
-1. Entra a `http://localhost:8013/register.php` y regístrate. Por seguridad y buena práctica, el sistema asume que eres un `cliente` común sin el permiso `view_dashboard`.
+1. Entra a `http://localhost:8013/register.php` y regístrate. El sistema asigna dinámicamente el rol `cliente` (sin el permiso `view_dashboard`).
 2. Al ingresar e intentar navegar a `http://localhost:8013/dashboard.php`, el sistema **denegará** el acceso.
-3. Puedes entrar a la base de datos y ascender a tu usuario cambiando el `role_id = 1` (admin) o `role_id = 3` (soporte).
+3. Puedes ascender a tu usuario en PostgreSQL asignándole el rol `admin` (o cualquier rol con `view_dashboard`).
 4. Vuelve a iniciar sesión; ahora el Dashboard cargará sin problema.
 
 En cualquier archivo (ya sea vista o endpoint API), solo requieres el autoload de Composer, `session.php`, y hacer uso de `AuthRbac`:
 ```php
-require '../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
 
 $manager = AuthRbac::getInstance();
 
-// Protege que el usuario esté logueado obligatoriamente
-$manager->guard()->requireLogin(); 
+// Protege que el usuario esté logueado obligatoriamente y activo en BD
+$manager->guard()->requireLogin('/login.php');
 
-// (Opcional) Protege por rol
-$manager->guard()->requireRole('admin'); 
+// (Opcional) Protege por rol (verificado en BD)
+$manager->guard()->requireRole('admin', '/login.php');
 
-// (Opcional) Protege por permiso
-$manager->guard()->requireCan('manage_users'); 
+// (Opcional) Protege por permiso granular (verificado en BD)
+$manager->guard()->requireCan('manage_users', '/login.php');
 ```

@@ -116,6 +116,16 @@ class AuthRbacTest extends TestCase
         $this->assertInstanceOf(RateLimiter::class, $rateLimiter);
     }
 
+    public function testRateLimiterWithDifferentParametersReturnsDistinctInstances(): void
+    {
+        $manager = AuthRbac::getInstance();
+        $defaultLimiter = $manager->rateLimiter();
+        $customLimiter = $manager->rateLimiter(10, 1800);
+
+        $this->assertNotSame($defaultLimiter, $customLimiter);
+        $this->assertSame($customLimiter, $manager->rateLimiter(10, 1800));
+    }
+
     public function testRbacReturnsAuthManager(): void
     {
         $manager = AuthRbac::getInstance();
@@ -139,6 +149,15 @@ class AuthRbacTest extends TestCase
 
         $manager = AuthRbac::getInstance();
         $manager->__wakeup();
+    }
+
+    public function testUnserializeThrowsRuntimeException(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('No se puede deserializar un singleton.');
+
+        $manager = AuthRbac::getInstance();
+        $manager->__unserialize([]);
     }
 
     public function testAllComponentsAreDifferentInstances(): void

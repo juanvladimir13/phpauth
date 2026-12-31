@@ -10,16 +10,16 @@ class RateLimiter
     private int $maxAttempts;
     private int $lockoutTime;
 
-    public function __construct(int $maxAttempts = 5, int $lockoutTime = 900)
+    public function __construct(int $maxAttempts = 5, int $lockoutTime = 900, ?LoginAttempt $loginAttempt = null)
     {
-        $this->loginAttempt = new LoginAttempt();
-        $this->maxAttempts = $maxAttempts;
-        $this->lockoutTime = $lockoutTime;
+        $this->loginAttempt = $loginAttempt ?? new LoginAttempt();
+        $this->maxAttempts = max(1, $maxAttempts);
+        $this->lockoutTime = max(1, $lockoutTime);
     }
 
-    public function recordAttempt(string $username, string $ip, bool $success): void
+    public function recordAttempt(string $username, string $ip, bool $success): bool
     {
-        $this->loginAttempt->record($username, $ip, $success);
+        return $this->loginAttempt->record($username, $ip, $success);
     }
 
     public function isLockedOut(string $ip): bool

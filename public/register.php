@@ -1,42 +1,72 @@
 <?php
 
-require '../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
+use PhpAuth\Controllers\Guard;
 
 $manager = AuthRbac::getInstance();
+$isApi = Guard::isJsonRequest();
 $error = '';
 $success = '';
+$statusCode = 200;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!AuthRbac::csrfVerify($_POST['csrf_token'] ?? '')) {
-        die("Token CSRF inválido.");
+    $csrfToken = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
+    if (!AuthRbac::csrfVerify($csrfToken)) {
+        http_response_code(403);
+        if ($isApi) {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Token CSRF inválido.']);
+            exit;
+        }
+        echo 'Token CSRF inválido.';
+        exit;
     }
 
-    $username = trim($_POST['username'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
-    
-    // Por defecto asigamos el rol 'cliente' (id=2 en schema.sql). 
-    // JAMAS confiar en el input para el role_id.
-    $roleId = 2; 
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
+    $attemptKey = 'register:' . $username;
 
-    // Sanitización y Validación
-    $ip = $_SERVER['REMOTE_ADDR'];
     if ($manager->rateLimiter()->isLockedOut($ip)) {
-        $error = "Demasiados intentos. Por favor, intenta más tarde.";
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = "El formato de email no es válido.";
+        $error = 'Demasiados intentos. Por favor, intenta más tarde.';
+        $statusCode = 429;
+    } elseif ($username === '' || mb_strlen($username) > 50) {
+        $error = 'El nombre de usuario es obligatorio y no debe superar los 50 caracteres.';
+        $statusCode = 400;
+        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
+    } elseif (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'El formato de email no es válido.';
+        $statusCode = 400;
+        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
     } elseif (strlen($password) < 8) {
-        $error = "La contraseña debe tener al menos 8 caracteres.";
+        $error = 'La contraseña debe tener al menos 8 caracteres.';
+        $statusCode = 400;
+        $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
     } else {
-        if ($manager->auth()->register($username, $email, $password, $roleId)) {
-                $success = "Usuario registrado exitosamente. Ahora puedes iniciar sesión.";
-            } else {
-                $error = "Ocurrió un error al registrar el usuario.";
-            }
+        $clienteRole = $manager->rbac()->getRoleModel()->findByName('cliente');
+        if ($clienteRole === null) {
+            $error = 'Configuración de roles incompleta. Contacta al administrador.';
+            $statusCode = 500;
+        } elseif ($manager->auth()->register($username, $email, $password, (int)$clienteRole['id'])) {
+            $success = 'Usuario registrado exitosamente. Ahora puedes iniciar sesión.';
+            $statusCode = 201;
+        } else {
+            $error = 'Ocurrió un error al registrar el usuario.';
+            $statusCode = 400;
+            $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
+        }
     }
+}
+
+if ($isApi && ($error !== '' || $success !== '')) {
+    http_response_code($statusCode);
+    header('Content-Type: application/json');
+    echo json_encode($error !== '' ? ['error' => $error] : ['message' => $success]);
+    exit;
 }
 ?>
 <!DOCTYPE html>
@@ -54,9 +84,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php else: ?>
         <form method="POST" action="register.php">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
-            <label>Usuario: <input type="text" name="username" required></label><br><br>
-            <label>Email: <input type="email" name="email" required></label><br><br>
-            <label>Contraseña: <input type="password" name="password" required></label><br><br>
+            <label>Usuario: <input type="text" name="username" maxlength="50" required></label><br><br>
+            <label>Email: <input type="email" name="email" maxlength="255" required></label><br><br>
+            <label>Contraseña: <input type="password" name="password" minlength="8" required></label><br><br>
             <button type="submit">Registrarme</button>
         </form>
     <?php endif; ?>

@@ -12,11 +12,11 @@ class AuthManager
     private Permission $permModel;
     private User $userModel;
 
-    public function __construct()
+    public function __construct(?Role $roleModel = null, ?Permission $permModel = null, ?User $userModel = null)
     {
-        $this->roleModel = new Role();
-        $this->permModel = new Permission();
-        $this->userModel = new User();
+        $this->roleModel = $roleModel ?? new Role();
+        $this->permModel = $permModel ?? new Permission();
+        $this->userModel = $userModel ?? new User();
     }
 
     public function getRoleModel(): Role
@@ -34,8 +34,10 @@ class AuthManager
         return $this->userModel;
     }
 
-    public function seed(string $yamlFilePath = './../auth/rbac.yml'): void
+    public function seed(?string $yamlFilePath = null, bool $verbose = false): void
     {
+        $yamlFilePath = $yamlFilePath ?? dirname(__DIR__, 2) . '/auth/rbac.yml';
+
         if (!file_exists($yamlFilePath)) {
             throw new \InvalidArgumentException("El archivo YAML no existe: {$yamlFilePath}");
         }
@@ -49,115 +51,170 @@ class AuthManager
             throw new \RuntimeException("No se pudo parsear el archivo YAML o el formato es incorrecto.");
         }
 
-        $permIds = $this->seedPermissions($config['permissions'] ?? []);
-        $roleIds = $this->seedRolesAndAssignPermissions($config['roles'] ?? [], $permIds);
-        $this->seedUsers($config['users'] ?? [], $roleIds);
+        /** @var array<int, mixed> $permissions */
+        $permissions = is_array($config['permissions'] ?? null) ? $config['permissions'] : [];
+        /** @var array<string, mixed> $roles */
+        $roles = is_array($config['roles'] ?? null) ? $config['roles'] : [];
+        /** @var array<int, mixed> $users */
+        $users = is_array($config['users'] ?? null) ? $config['users'] : [];
+
+        $permIds = $this->seedPermissions($permissions, $verbose);
+        $roleIds = $this->seedRolesAndAssignPermissions($roles, $permIds, $verbose);
+        $this->seedUsers($users, $roleIds, $verbose);
     }
 
     /**
-     * @param array<int, string> $permissions
+     * @param array<int, mixed> $permissions
      * @return array<string, int>
      */
-    private function seedPermissions(array $permissions): array
+    private function seedPermissions(array $permissions, bool $verbose): array
     {
-        echo "--- 1. Creando permisos granulares ---\n";
+        $this->log("--- 1. Creando permisos granulares ---\n", $verbose);
         $permIds = [];
         foreach ($permissions as $name) {
+            if (!is_string($name) || $name === '') {
+                continue;
+            }
             $existing = $this->permModel->findByName($name);
             if ($existing) {
                 $permIds[$name] = (int)$existing['id'];
-                echo "  [SKIP] Permiso '{$name}' ya existe (id={$existing['id']})\n";
+                $this->log("  [SKIP] Permiso '{$name}' ya existe (id={$existing['id']})\n", $verbose);
             } else {
                 $id = $this->permModel->create($name);
-                $permIds[$name] = (int)$id;
-                echo "  [CREADO] Permiso '{$name}' (id={$id})\n";
+                if ($id === 0) {
+                    throw new \RuntimeException("No se pudo crear el permiso '{$name}'.");
+                }
+                $permIds[$name] = $id;
+                $this->log("  [CREADO] Permiso '{$name}' (id={$id})\n", $verbose);
             }
         }
-        echo "\n";
+        $this->log("\n", $verbose);
         return $permIds;
     }
 
     /**
-     * @param array<string, array<int, string>> $rolesConfig
+     * @param array<string, mixed> $rolesConfig
      * @param array<string, int> $permIds
      * @return array<string, int>
      */
-    private function seedRolesAndAssignPermissions(array $rolesConfig, array $permIds): array
+    private function seedRolesAndAssignPermissions(array $rolesConfig, array $permIds, bool $verbose): array
     {
-        echo "--- 2. Creando roles ---\n";
+        $this->log("--- 2. Creando roles ---\n", $verbose);
         $roleIds = [];
-        foreach ($rolesConfig as $roleName => $perms) {
+        foreach (array_keys($rolesConfig) as $roleName) {
             $existing = $this->roleModel->findByName($roleName);
             if ($existing) {
                 $roleIds[$roleName] = (int)$existing['id'];
-                echo "  [SKIP] Rol '{$roleName}' ya existe (id={$existing['id']})\n";
+                $this->log("  [SKIP] Rol '{$roleName}' ya existe (id={$existing['id']})\n", $verbose);
             } else {
                 $id = $this->roleModel->create($roleName);
-                $roleIds[$roleName] = (int)$id;
-                echo "  [CREADO] Rol '{$roleName}' (id={$id})\n";
+                if ($id === 0) {
+                    throw new \RuntimeException("No se pudo crear el rol '{$roleName}'.");
+                }
+                $roleIds[$roleName] = $id;
+                $this->log("  [CREADO] Rol '{$roleName}' (id={$id})\n", $verbose);
             }
         }
-        echo "\n";
+        $this->log("\n", $verbose);
 
-        echo "--- 3. Asignando permisos a roles ---\n";
+        $this->log("--- 3. Asignando permisos a roles ---\n", $verbose);
         foreach ($rolesConfig as $roleName => $perms) {
             $roleId = $roleIds[$roleName];
+            $permList = is_array($perms) ? $perms : [];
 
             $currentPerms = $this->roleModel->getPermissions($roleId);
             $currentPermNames = array_column($currentPerms, 'name');
 
-            foreach ($perms as $permName) {
-                if (!isset($permIds[$permName])) {
-                    echo "  [WARN] Permiso '{$permName}' no encontrado, se omite\n";
+            foreach ($permList as $permName) {
+                if (!is_string($permName) || !isset($permIds[$permName])) {
+                    $label = is_string($permName) ? $permName : '';
+                    $this->log("  [WARN] Permiso '{$label}' no encontrado, se omite\n", $verbose);
                     continue;
                 }
 
                 if (in_array($permName, $currentPermNames, true)) {
-                    echo "  [SKIP] Rol '{$roleName}' ya tiene permiso '{$permName}'\n";
+                    $this->log("  [SKIP] Rol '{$roleName}' ya tiene permiso '{$permName}'\n", $verbose);
                 } else {
-                    $this->roleModel->assignPermission($roleId, $permIds[$permName]);
-                    echo "  [ASIGNADO] Rol '{$roleName}' → permiso '{$permName}'\n";
+                    $assigned = $this->roleModel->assignPermission($roleId, $permIds[$permName]);
+                    if ($assigned) {
+                        $this->log("  [ASIGNADO] Rol '{$roleName}' → permiso '{$permName}'\n", $verbose);
+                    } else {
+                        $this->log("  [ERROR] No se pudo asignar '{$permName}' al rol '{$roleName}'\n", $verbose);
+                    }
                 }
             }
         }
-        echo "\n";
+        $this->log("\n", $verbose);
 
         return $roleIds;
     }
 
     /**
-     * @param array<int, array<string, string>> $usersConfig
+     * @param array<int, mixed> $usersConfig
      * @param array<string, int> $roleIds
      */
-    private function seedUsers(array $usersConfig, array $roleIds): void
+    private function seedUsers(array $usersConfig, array $roleIds, bool $verbose): void
     {
-        echo "--- 4. Creando usuarios ---\n";
+        $this->log("--- 4. Creando usuarios ---\n", $verbose);
         foreach ($usersConfig as $cfg) {
-            if (!isset($roleIds[$cfg['role']])) {
-                echo "  [ERROR] Rol '{$cfg['role']}' no existe para el usuario '{$cfg['username']}'\n";
+            if (!is_array($cfg)) {
                 continue;
             }
 
-            $existingUser = $this->userModel->findByUsername($cfg['username']);
+            $username = $cfg['username'] ?? null;
+            $email = $cfg['email'] ?? null;
+            $password = $cfg['password'] ?? null;
+            $roleName = $cfg['role'] ?? null;
+
+            if (
+                !is_string($username) || $username === ''
+                || !is_string($email) || $email === ''
+                || !is_string($password) || $password === ''
+                || !is_string($roleName) || $roleName === ''
+            ) {
+                $this->log("  [ERROR] Configuración de usuario inválida, se omite\n", $verbose);
+                continue;
+            }
+
+            if (isset($roleIds[$roleName])) {
+                $roleId = $roleIds[$roleName];
+            } else {
+                $existingRole = $this->roleModel->findByName($roleName);
+                if (!$existingRole) {
+                    $this->log("  [ERROR] Rol '{$roleName}' no existe para el usuario '{$username}'\n", $verbose);
+                    continue;
+                }
+                $roleId = (int)$existingRole['id'];
+            }
+
+            $existingUser = $this->userModel->findByUsername($username);
             if ($existingUser) {
-                echo "  [SKIP] Usuario '{$cfg['username']}' ya existe (id={$existingUser['id']})\n";
+                $this->log("  [SKIP] Usuario '{$username}' ya existe (id={$existingUser['id']})\n", $verbose);
                 continue;
             }
 
-            $hash = User::passwordToHash($cfg['password']);
-            $userId = $this->userModel->createUser(
-                $cfg['username'],
-                $cfg['email'],
-                $hash,
-                $roleIds[$cfg['role']]
-            );
+            $existingEmail = $this->userModel->findByEmail($email);
+            if ($existingEmail) {
+                $this->log("  [SKIP] Email '{$email}' ya existe (id={$existingEmail['id']})\n", $verbose);
+                continue;
+            }
+
+            $hash = User::passwordToHash($password);
+            $userId = $this->userModel->createUser($username, $email, $hash, $roleId);
 
             if ($userId !== 0) {
-                echo "  [CREADO] Usuario '{$cfg['username']}' → rol '{$cfg['role']}' (id={$userId})\n";
+                $this->log("  [CREADO] Usuario '{$username}' → rol '{$roleName}' (id={$userId})\n", $verbose);
             } else {
-                echo "  [ERROR] No se pudo crear el usuario '{$cfg['username']}'\n";
+                $this->log("  [ERROR] No se pudo crear el usuario '{$username}'\n", $verbose);
             }
         }
-        echo "\n";
+        $this->log("\n", $verbose);
+    }
+
+    private function log(string $message, bool $verbose): void
+    {
+        if ($verbose) {
+            echo $message;
+        }
     }
 }

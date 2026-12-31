@@ -1,46 +1,66 @@
 <?php
 
-require '../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
+use PhpAuth\Controllers\Guard;
 
 $manager = AuthRbac::getInstance();
+$isApi = Guard::isJsonRequest();
 $error = '';
+$statusCode = 200;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Protección CSRF
-    if (!AuthRbac::csrfVerify($_POST['csrf_token'] ?? '')) {
-        die("Token CSRF inválido. Posible ataque detectado.");
+    $csrfToken = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
+    if (!AuthRbac::csrfVerify($csrfToken)) {
+        http_response_code(403);
+        if ($isApi) {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Token CSRF inválido.']);
+            exit;
+        }
+        echo 'Token CSRF inválido. Posible ataque detectado.';
+        exit;
     }
 
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $ip = $_SERVER['REMOTE_ADDR'];
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
 
-    if (empty($username) || empty($password)) {
-        $error = "Usuario y contraseña son obligatorios.";
-    } elseif ($manager->rateLimiter()->isLockedOut($ip)) {
-        $error = "Demasiados intentos fallidos. Por favor, intenta más tarde.";
-    } elseif ($manager->rateLimiter()->isUserLockedOut($username)) {
-        $error = "Demasiados intentos fallidos para este usuario. Por favor, intenta más tarde.";
+    if ($username === '' || $password === '') {
+        $error = 'Usuario y contraseña son obligatorios.';
+        $statusCode = 400;
+    } elseif ($manager->rateLimiter()->isLockedOut($ip) || $manager->rateLimiter()->isUserLockedOut($username)) {
+        $error = 'Demasiados intentos fallidos. Por favor, intenta más tarde.';
+        $statusCode = 429;
     } else {
         if ($manager->auth()->login($username, $password)) {
             $manager->rateLimiter()->recordAttempt($username, $ip, true);
+            if ($isApi) {
+                http_response_code(200);
+                header('Content-Type: application/json');
+                echo json_encode([
+                    'message' => 'Inicio de sesión exitoso',
+                    'user' => [
+                        'username' => $_SESSION['username'],
+                        'role' => $_SESSION['role'],
+                    ],
+                ]);
+                exit;
+            }
             header('Location: dashboard.php');
             exit;
-        } else {
-            $manager->rateLimiter()->recordAttempt($username, $ip, false);
-            // Mensaje genérico, no revelamos si el usuario existe o no
-            $error = "Credenciales incorrectas.";
         }
+
+        $manager->rateLimiter()->recordAttempt($username, $ip, false);
+        $error = 'Credenciales incorrectas.';
+        $statusCode = 401;
     }
 }
 
-// Respuesta para API
-$headers = getallheaders();
-if (str_contains($headers['Accept'] ?? '', 'application/json') && $error) {
-    http_response_code(401);
+if ($isApi && $error !== '') {
+    http_response_code($statusCode);
     header('Content-Type: application/json');
     echo json_encode(['error' => $error]);
     exit;
@@ -57,7 +77,7 @@ if (str_contains($headers['Accept'] ?? '', 'application/json') && $error) {
     <?php if ($error): ?><p style="color:red;">
         <?= htmlspecialchars($error) ?></p>
     <?php endif; ?>
-    
+
     <form method="POST" action="login.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
         <label>Usuario: <input type="text" name="username" required></label><br><br>

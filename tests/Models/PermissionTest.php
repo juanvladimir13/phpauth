@@ -18,7 +18,6 @@ class PermissionTest extends TestCase
     public function testTableNameIsPublicPermissions(): void
     {
         $reflection = new \ReflectionProperty(Permission::class, 'TABLE_NAME');
-        $reflection->setAccessible(true);
 
         $this->assertSame('phpauth.permissions', $reflection->getValue($this->permission));
     }

@@ -26,6 +26,7 @@ roles:
     - view_dashboard
     - manage_users
     - manage_roles
+  cliente: []
 
 users:
   - username: juan_admin

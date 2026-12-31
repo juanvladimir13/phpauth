@@ -1,17 +1,20 @@
 <?php
 
-require '../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
+use PhpAuth\Controllers\Guard;
 
 $manager = AuthRbac::getInstance();
+$isApi = Guard::isJsonRequest();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!AuthRbac::csrfVerify($_POST['csrf_token'] ?? '')) {
+    $csrfToken = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
+    if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
-        $headers = getallheaders();
-        if (str_contains($headers['Accept'] ?? '', 'application/json')) {
+        if ($isApi) {
+            header('Content-Type: application/json');
             echo json_encode(['error' => 'Token CSRF inválido']);
             exit;
         }
@@ -21,17 +24,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $manager->auth()->logout();
 
-    $headers = getallheaders();
-    if (str_contains($headers['Accept'] ?? '', 'application/json')) {
+    if ($isApi) {
         header('Content-Type: application/json');
         echo json_encode(['message' => 'Sesión cerrada exitosamente']);
         exit;
     }
 
-    header('Location: login.php');
+    header('Location: /login.php');
     exit;
 }
 
 // GET request — redirect to login
-header('Location: login.php');
+header('Location: /login.php');
 exit;

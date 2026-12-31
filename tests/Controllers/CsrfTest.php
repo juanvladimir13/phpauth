@@ -69,4 +69,13 @@ class CsrfTest extends TestCase
         $token = Csrf::generateToken();
         $this->assertTrue(Csrf::verifyToken($token));
     }
+
+    public function testVerifyTokenConsumesTokenAfterValidVerification(): void
+    {
+        $token = Csrf::generateToken();
+
+        $this->assertTrue(Csrf::verifyToken($token));
+        $this->assertArrayNotHasKey('csrf_token', $_SESSION);
+        $this->assertFalse(Csrf::verifyToken($token));
+    }
 }

@@ -14,16 +14,17 @@
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {
-        "php": "^8.3",
+        "php": ">=8.4",
+        "ext-pgsql": "*",
         "ext-yaml": "*",
         "juanvladimir13/postgres-database": "^0.1.7"
     },
     "require-dev": {
-        "phpstan/phpstan": "^1.10",
-        "vimeo/psalm": "^5.18",
-        "squizlabs/php_codesniffer": "^3.8",
-        "friendsofphp/php-cs-fixer": "^3.45",
-        "phpunit/phpunit": "^9.5"
+        "phpstan/phpstan": "^2.1",
+        "vimeo/psalm": "^6.15",
+        "squizlabs/php_codesniffer": "^3.11",
+        "friendsofphp/php-cs-fixer": "^3.68",
+        "phpunit/phpunit": "^11.5"
     },
     "repositories": [],
     "autoload": {
@@ -39,10 +40,7 @@
     },
     "config": {
         "optimize-autoloader": true,
-        "prepend-autoloader": false,
-        "platform": {
-            "php": "8.4"
-        }
+        "prepend-autoloader": false
     },
     "scripts": {
         "start": "php -S localhost:8013 -t ./public",

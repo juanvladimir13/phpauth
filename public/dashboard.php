@@ -1,30 +1,30 @@
 <?php
 
-require '../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
+use PhpAuth\Controllers\Guard;
 
 // Protegemos la página: Requiere estar logueado
 $manager = AuthRbac::getInstance();
-$manager->guard()->requireLogin();
+$manager->guard()->requireLogin('/login.php');
 
 // Puedes descomentar la siguiente línea para requerir un rol específico
-// $manager->guard()->requireRole('admin');
+// $manager->guard()->requireRole('admin', '/login.php');
 
 // Requerimos el permiso granular 'view_dashboard'
-$manager->guard()->requireCan('view_dashboard');
+$manager->guard()->requireCan('view_dashboard', '/login.php');
 
 // Si la petición es API (Accept: application/json), devolvemos JSON
-$headers = getallheaders();
-if (str_contains($headers['Accept'] ?? '', 'application/json')) {
+if (Guard::isJsonRequest()) {
     header('Content-Type: application/json');
     echo json_encode([
         'message' => 'Bienvenido al Dashboard',
         'user' => [
             'username' => $_SESSION['username'],
-            'role' => $_SESSION['role']
-        ]
+            'role' => $_SESSION['role'],
+        ],
     ]);
     exit;
 }
@@ -38,9 +38,9 @@ if (str_contains($headers['Accept'] ?? '', 'application/json')) {
 <body>
     <h2>Bienvenido, <?= htmlspecialchars($_SESSION['username']) ?>!</h2>
     <p>Tu rol actual es: <strong><?= htmlspecialchars($_SESSION['role'] ?? 'Sin rol') ?></strong></p>
-    
+
     <p>Tienes acceso a esta página protegida porque posees el permiso: <code>view_dashboard</code>.</p>
-    
+
     <form method="POST" action="logout.php" style="display:inline;">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
         <button type="submit">Cerrar Sesión</button>

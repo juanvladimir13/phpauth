@@ -18,7 +18,6 @@ class UserTest extends TestCase
     public function testTableNameIsPublicUsers(): void
     {
         $reflection = new \ReflectionProperty(User::class, 'TABLE_NAME');
-        $reflection->setAccessible(true);
 
         $this->assertSame('phpauth.users', $reflection->getValue($this->user));
     }
@@ -68,6 +67,20 @@ class UserTest extends TestCase
         $this->assertFalse($result);
     }
 
+    public function testHasRoleReturnsFalseWhenNoDatabase(): void
+    {
+        $result = $this->user->hasRole(1, 'admin');
+
+        $this->assertFalse($result);
+    }
+
+    public function testIsActiveReturnsFalseWhenNoDatabase(): void
+    {
+        $result = $this->user->isActive(1);
+
+        $this->assertFalse($result);
+    }
+
     public function testCreateUserReturnsZeroWhenNoDatabase(): void
     {
         $result = $this->user->createUser('test', 'test@example.com', 'hash', 1);
@@ -75,16 +88,35 @@ class UserTest extends TestCase
         $this->assertSame(0, $result);
     }
 
-    public function testUpdateUserReturnsVoidWhenNoDatabase(): void
+    public function testUpdateUserReturnsFalseWhenNoDatabase(): void
     {
-        $this->expectNotToPerformAssertions();
-        $this->user->updateUser(1, ['username' => 'test']);
+        $this->assertFalse($this->user->updateUser(1, ['username' => 'test']));
     }
 
-    public function testUpdatePasswordReturnsVoidWhenNoDatabase(): void
+    public function testUpdatePasswordReturnsFalseWhenNoDatabase(): void
     {
-        $this->expectNotToPerformAssertions();
-        $this->user->updatePassword(1, 'newhash');
+        $this->assertFalse($this->user->updatePassword(1, 'newhash'));
+    }
+
+    public function testUpdateLastAccessReturnsFalseWhenNoDatabase(): void
+    {
+        $this->assertFalse($this->user->updateLastAccess(1));
+    }
+
+    public function testIsActiveValueHandlesPostgresAndPhpBooleans(): void
+    {
+        $this->assertTrue(User::isActiveValue(true));
+        $this->assertTrue(User::isActiveValue(1));
+        $this->assertTrue(User::isActiveValue('t'));
+        $this->assertTrue(User::isActiveValue('true'));
+        $this->assertTrue(User::isActiveValue('1'));
+
+        $this->assertFalse(User::isActiveValue(false));
+        $this->assertFalse(User::isActiveValue(0));
+        $this->assertFalse(User::isActiveValue('f'));
+        $this->assertFalse(User::isActiveValue('false'));
+        $this->assertFalse(User::isActiveValue('0'));
+        $this->assertFalse(User::isActiveValue(null));
     }
 
     public function testPasswordToHashReturnsValidArgon2idHash(): void
