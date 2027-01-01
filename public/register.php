@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
@@ -58,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Configuración de roles incompleta. Contacta al administrador.';
             $statusCode = 500;
         } elseif ($manager->auth()->register($username, $email, $password, (int)$clienteRole['id'])) {
+            $manager->rateLimiter()->recordAttempt($username, $ip, true, 'register');
             $success = 'Usuario registrado exitosamente. Ahora puedes iniciar sesión.';
             $statusCode = 201;
         } else {
@@ -70,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if ($isApi && ($error !== '' || $success !== '')) {
     http_response_code($statusCode);
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode($error !== '' ? ['error' => $error] : ['message' => $success]);
     exit;
 }
@@ -94,7 +95,8 @@ if ($isApi && ($error !== '' || $success !== '')) {
             <label>Email: <input type="email" name="email" maxlength="255" required></label><br><br>
             <label>Contraseña:
                 <input type="password" name="password"
-                       minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>" required>
+                       minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>"
+                       maxlength="<?= $manager->auth()->getPasswordPolicy()->getMaxLength() ?>" required>
             </label><br><br>
             <button type="submit">Registrarme</button>
         </form>

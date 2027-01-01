@@ -8,14 +8,14 @@ Todos los endpoints aceptan respuestas JSON (`Content-Type: application/json; ch
 
 | Ruta | Método | Protección | Descripción |
 |---|---|---|---|
-| `/login.php` | GET, POST | CSRF + RateLimit (`login`) | Inicio de sesión; soporta `remember=1`, tope de `1024` bytes en password y `Retry-After` en `429` |
-| `/register.php` | GET, POST | CSRF + RateLimit (`register`) | Rate limit antes de validar política; rol dinámico `cliente` y `minlength` dinámico de `PasswordPolicy` |
+| `/login.php` | GET, POST | CSRF + RateLimit (`login`) | Inicio de sesión; soporta `remember=1`, tope de `1024` bytes en password, `maxlength` HTML (`50`/`1024`) y `Retry-After` en `429` |
+| `/register.php` | GET, POST | CSRF + RateLimit (`register`) | Rate limit antes de validar política; audita registros exitosos (`successful = true`), rol dinámico `cliente` y `minlength`/`maxlength` dinámicos de `PasswordPolicy` |
 | `/logout.php` | POST (GET redirige) | CSRF | Cierra sesión actual, revoca en BD y limpia cookie Remember Me |
 | `/dashboard.php` | GET | `requireLogin` + `requireCan('view_dashboard')` | Panel protegido; ejecuta `refreshSession()` y muestra enlaces según permisos |
-| `/profile.php` | GET, POST | `requireLogin` + CSRF + RateLimit (`change_password`) | `action=update_profile`, `update_password` (rate limit antes de policy y rechazo `same_password`), `logout_all` |
+| `/profile.php` | GET, POST | `requireLogin` + CSRF + RateLimit (`change_password`) | `action=update_profile`, `update_password` (rate limit antes de policy, rechazo `same_password` y `maxlength` dinámico), `logout_all` |
 | `/forbidden.php` | GET | Pública (403) | Página 403; enlaza a `/dashboard.php` si hay sesión o a `/login.php` |
-| `/admin/users.php` | GET, POST | `requireCan('manage_users')` + CSRF | Paginación (`?page=N`, `perPage=50`, `pagination` en JSON), `assign_role`, `add_extra_role`/`remove_extra_role` (con check `editable` y auditoría), `toggle_active` (bloquea auto-desactivación), `revoke_sessions` (bloquea auto-revocación) |
-| `/admin/roles.php` | GET, POST | `requireCan('manage_roles')` + CSRF | `create_role`, `update_role`/`delete_role` (protegen `admin` y `cliente`), `create_permission`, `assign_permission`, `revoke_permission` (todos auditados en `FileLogger`) |
+| `/admin/users.php` | GET, POST | `requireCan('manage_users')` + CSRF | Paginación (`?page=N`, `perPage=50`, `pagination` en JSON), `assign_role`, `add_extra_role`/`remove_extra_role` (omiten `editable` para admins, con auditoría), `toggle_active` (bloquea auto-desactivación), `revoke_sessions` (bloquea auto-revocación) |
+| `/admin/roles.php` | GET, POST | `requireCan('manage_roles')` + CSRF | `create_role`, `update_role`/`delete_role` (protegen `admin` y `cliente`), `create_permission`, `assign_permission`, `revoke_permission` (protege `manage_roles`/`manage_users` en `admin`, todos auditados en `FileLogger`) |
 
 ## Pruebas unitarias y de integración
 

@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido']);
             exit;
         }
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $manager->auth()->logout();
 
     if ($isApi) {
-        header('Content-Type: application/json');
+        header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['message' => 'Sesión cerrada exitosamente']);
         exit;
     }

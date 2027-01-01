@@ -115,7 +115,7 @@ $manager->rbac()->seed(yamlFilePath: __DIR__ . '/auth/rbac.yml', verbose: true, 
 
 > El modo `sync: true` no elimina roles ni usuarios automáticamente para evitar pérdida accidental de datos. También asegura la asignación de `roles: [...]` adicionales en usuarios ya existentes.
 >
-> **Seguridad YAML (OWASP A08):** `AuthManager::seed()` rechaza archivos con tags `!php/object` o `!php/const` (`rbac.seed.unsafe_yaml_blocked`), deshabilita temporalmente `yaml.decode_php` durante `yaml_parse()` y emite `rbac.user.weak_password` si algún usuario del seed no cumple `PasswordPolicy::fromEnvironment()`.
+> **Seguridad YAML (OWASP A08):** `AuthManager::seed()` delega el parseo a `AuthManager::parseYamlSafe(string $yamlFilePath, ?LoggerInterface $logger = null): array`, que rechaza archivos con tags `!php/object` o `!php/const` (`rbac.seed.unsafe_yaml_blocked`) y deshabilita temporalmente `yaml.decode_php` durante `yaml_parse()`. Además, `seed()` emite `rbac.user.weak_password` si algún usuario del seed no cumple `PasswordPolicy::fromEnvironment()`.
 
 Uso por CLI:
 

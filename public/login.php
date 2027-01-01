@@ -77,7 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if ($isApi && $error !== '') {
     http_response_code($statusCode);
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['error' => $error]);
     exit;
 }
@@ -96,8 +96,8 @@ if ($isApi && $error !== '') {
 
     <form method="POST" action="login.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
-        <label>Usuario: <input type="text" name="username" required></label><br><br>
-        <label>Contraseña: <input type="password" name="password" required></label><br><br>
+        <label>Usuario: <input type="text" name="username" maxlength="50" required></label><br><br>
+        <label>Contraseña: <input type="password" name="password" maxlength="1024" required></label><br><br>
         <label><input type="checkbox" name="remember" value="1"> Recordarme</label><br><br>
         <button type="submit">Ingresar</button>
     </form>

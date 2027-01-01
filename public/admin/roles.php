@@ -133,7 +133,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'revoke_permission') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
             $permId = is_numeric($_POST['permission_id'] ?? null) ? (int)$_POST['permission_id'] : 0;
-            if ($roleId > 0 && $permId > 0 && $roleModel->revokePermission($roleId, $permId)) {
+            $roleRow = $roleId > 0 ? $roleModel->find($roleId) : [];
+            $permRow = $permId > 0 ? $permModel->find($permId) : [];
+            $roleName = is_string($roleRow['name'] ?? null) ? $roleRow['name'] : '';
+            $permName = is_string($permRow['name'] ?? null) ? $permRow['name'] : '';
+            if (
+                $roleName === 'admin'
+                && in_array($permName, ['manage_roles', 'manage_users'], true)
+            ) {
+                $error = 'No se puede revocar un permiso administrativo crítico del rol admin.';
+                $statusCode = 403;
+            } elseif ($roleId > 0 && $permId > 0 && $roleModel->revokePermission($roleId, $permId)) {
                 $manager->logger()->notice('admin.role.permission_revoked', [
                     'actor_user_id' => $actorUserId,
                     'role_id' => $roleId,

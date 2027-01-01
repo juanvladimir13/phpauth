@@ -61,7 +61,7 @@ $deletedFiles = $logger->pruneOldLogs();
 |---|---|---|
 | `scripts/migrate.php` | `php scripts/migrate.php [--status\|--dry-run]` | Aplica migraciones SQL versionadas (`auth/migrations/*.sql`) |
 | `scripts/maintenance.php` | `php scripts/maintenance.php [--days=30]` | Purga intentos de login antiguos, sesiones expiradas, tokens Remember Me vencidos y logs antiguos |
-| `scripts/rbac_yaml_demo.php` | `php scripts/rbac_yaml_demo.php [--sync]` | Siembra permisos, roles y usuarios desde `auth/rbac.yml` |
+| `scripts/rbac_yaml_demo.php` | `php scripts/rbac_yaml_demo.php [--sync]` | Siembra permisos, roles y usuarios desde `auth/rbac.yml` (usa `AuthManager::parseYamlSafe()`) |
 | `scripts/rbac_demo.php` | `php scripts/rbac_demo.php` | Demo programático de creación de roles/permisos/usuarios |
 
 Ejemplo de entrada cron diaria (03:00):

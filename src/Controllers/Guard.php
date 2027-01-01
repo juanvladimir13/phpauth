@@ -302,7 +302,7 @@ class Guard
 
         if ($isApi) {
             http_response_code($statusCode);
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo $payload ?? '{"error":"Error"}';
             exit;
         }

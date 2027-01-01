@@ -32,14 +32,14 @@ $isHttps = SecurityHeaders::isHttps(); // Usa TRUSTED_PROXIES + X-Forwarded-Prot
 
 | Categoría | Implementación principal |
 |---|---|
-| **A01 Broken Access Control** | `Guard` verifica en BD; `admin/users.php` bloquea auto-desactivación/auto-revocación y respeta `editable` en roles extra; `admin/roles.php` protege `admin` y `cliente`; `refreshSessionUser()` elimina `password_hash`. |
+| **A01 Broken Access Control** | `Guard` verifica en BD; `admin/users.php` bloquea auto-desactivación/auto-revocación y permite a admins gestionar usuarios `editable = false` de forma consistente; `admin/roles.php` protege `admin`/`cliente` y bloquea revocar `manage_roles`/`manage_users` en `admin`; `refreshSessionUser()` elimina `password_hash`. |
 | **A02 Cryptographic Failures** | Argon2id (`PASSWORD_ARGON2ID`), `password_needs_rehash()`, `random_bytes()`, `hash_equals()`, SHA-256 para tokens en BD, cookies `HttpOnly`/`SameSite=Lax`/`Secure` (proxy-aware). |
 | **A03 Injection** | Consultas parametrizadas (`pg_query_params`) en todos los modelos; `htmlspecialchars()` en vistas; sanitización CRLF en `FileLogger`. |
 | **A04 Insecure Design** | Rate limiting por acción (`login`, `register`, `change_password`), IP y usuario con `Retry-After`; hash dummy Argon2id; tope de `1024` bytes en login. |
-| **A05 Security Misconfiguration** | `SecurityHeaders::apply()`, `session.use_only_cookies=1`, `session.use_strict_mode=1`, `Content-Type: application/json; charset=utf-8`. |
+| **A05 Security Misconfiguration** | `SecurityHeaders::apply()`, `session.use_only_cookies=1`, `session.use_strict_mode=1`, `Content-Type: application/json; charset=utf-8` unificado en `Guard` y `public/`. |
 | **A06 Vulnerable Components** | `composer audit` limpio; PHP >= 8.4. |
 | **A07 Identification & Auth Failures** | `SESSION_TIMEOUT` (3600 s) + `SESSION_ABSOLUTE_TIMEOUT` (86400 s); rotación de `session_id` y `token_hash`; `Csrf::reset()` en login y Remember Me; detección de robo en `RememberMe` (`deleteAllForUser()` + `alert`); `PasswordPolicy` estricta + contraseñas comunes. |
-| **A08 Software & Data Integrity** | `__wakeup()`/`__unserialize()` bloqueados en `AuthRbac`; `AuthManager::seed()` bloquea `!php/object` / `!php/const` y deshabilita `yaml.decode_php`. |
+| **A08 Software & Data Integrity** | `__wakeup()`/`__unserialize()` bloqueados en `AuthRbac`; `AuthManager::parseYamlSafe()` (usado por `seed()` y `rbac_yaml_demo.php`) bloquea `!php/object` / `!php/const` y deshabilita `yaml.decode_php`. |
 | **A09 Security Logging & Monitoring** | `FileLogger` con archivos diarios (`0640`), fallback a `error_log()`, redacción recursiva de secretos (`session_id`, `selector`, `validator`, `remember`, etc.) y auditoría en `admin/users.php` y `admin/roles.php`. |
 | **A10 SSRF** | No aplica (el paquete no realiza peticiones HTTP salientes). |
 

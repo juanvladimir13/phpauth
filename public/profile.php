@@ -100,7 +100,7 @@ $activeSessions = $manager->userSessions()->listActiveForUser($userId);
 
 if ($isApi) {
     http_response_code($statusCode);
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'message' => $success !== '' ? $success : null,
         'error' => $error !== '' ? $error : null,
@@ -153,7 +153,8 @@ if ($isApi) {
         <label>Contraseña actual: <input type="password" name="password_old" required></label><br><br>
         <label>Nueva contraseña:
             <input type="password" name="password_new"
-                   minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>" required>
+                   minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>"
+                   maxlength="<?= $manager->auth()->getPasswordPolicy()->getMaxLength() ?>" required>
         </label><br><br>
         <button type="submit">Actualizar contraseña</button>
     </form>

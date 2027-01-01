@@ -53,9 +53,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($roleId <= 0 || empty($targetUser)) {
                 $error = 'Usuario o rol inválido.';
                 $statusCode = 400;
-            } elseif (array_key_exists('editable', $targetUser) && !User::isActiveValue($targetUser['editable'])) {
-                $error = 'Este usuario no es editable.';
-                $statusCode = 403;
             } elseif ($userModel->addRole($targetUserId, $roleId)) {
                 $manager->logger()->notice('admin.user.extra_role_added', [
                     'actor_user_id' => $currentUserId,
@@ -74,9 +71,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($roleId <= 0 || empty($targetUser)) {
                 $error = 'Usuario o rol inválido.';
                 $statusCode = 400;
-            } elseif (array_key_exists('editable', $targetUser) && !User::isActiveValue($targetUser['editable'])) {
-                $error = 'Este usuario no es editable.';
-                $statusCode = 403;
             } elseif ($userModel->removeRole($targetUserId, $roleId)) {
                 $manager->logger()->notice('admin.user.extra_role_removed', [
                     'actor_user_id' => $currentUserId,

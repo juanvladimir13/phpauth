@@ -59,43 +59,7 @@ class AuthManager
             throw new \InvalidArgumentException($message);
         }
 
-        if (!function_exists('yaml_parse_file')) {
-            $message = "La extensión 'yaml' de PHP no está instalada.";
-            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
-            throw new \RuntimeException($message);
-        }
-
-        $rawYaml = file_get_contents($yamlFilePath);
-        if ($rawYaml === false) {
-            $message = 'No se pudo leer el archivo YAML.';
-            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
-            throw new \RuntimeException($message);
-        }
-
-        if (preg_match('/!php\/object\b|!php\/const\b/i', $rawYaml) === 1) {
-            $message = 'El archivo YAML contiene tags PHP no permitidos (!php/object o !php/const).';
-            $this->logger->alert('rbac.seed.unsafe_yaml_blocked', ['file' => $yamlFilePath]);
-            throw new \RuntimeException($message);
-        }
-
-        $previousDecodePhp = ini_get('yaml.decode_php');
-        if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
-            @ini_set('yaml.decode_php', '0');
-        }
-
-        try {
-            $config = yaml_parse($rawYaml);
-        } finally {
-            if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
-                @ini_set('yaml.decode_php', $previousDecodePhp);
-            }
-        }
-
-        if ($config === false || !is_array($config)) {
-            $message = 'No se pudo parsear el archivo YAML o el formato es incorrecto.';
-            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
-            throw new \RuntimeException($message);
-        }
+        $config = self::parseYamlSafe($yamlFilePath, $this->logger);
 
         /** @var array<int, mixed> $permissions */
         $permissions = is_array($config['permissions'] ?? null) ? $config['permissions'] : [];
@@ -400,6 +364,55 @@ class AuthManager
                 ]);
             }
         }
+    }
+
+    /**
+     * Parsea un archivo YAML bloqueando tags PHP inseguros (!php/object, !php/const)
+     * y deshabilitando temporalmente yaml.decode_php.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function parseYamlSafe(string $yamlFilePath, ?LoggerInterface $logger = null): array
+    {
+        if (!function_exists('yaml_parse')) {
+            $message = "La extensión 'yaml' de PHP no está instalada.";
+            $logger?->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
+        }
+
+        $rawYaml = file_get_contents($yamlFilePath);
+        if ($rawYaml === false) {
+            $message = 'No se pudo leer el archivo YAML.';
+            $logger?->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
+        }
+
+        if (preg_match('/!php\/object\b|!php\/const\b/i', $rawYaml) === 1) {
+            $message = 'El archivo YAML contiene tags PHP no permitidos (!php/object o !php/const).';
+            $logger?->alert('rbac.seed.unsafe_yaml_blocked', ['file' => $yamlFilePath]);
+            throw new \RuntimeException($message);
+        }
+
+        $previousDecodePhp = ini_get('yaml.decode_php');
+        if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
+            @ini_set('yaml.decode_php', '0');
+        }
+
+        try {
+            $config = yaml_parse($rawYaml);
+        } finally {
+            if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
+                @ini_set('yaml.decode_php', $previousDecodePhp);
+            }
+        }
+
+        if ($config === false || !is_array($config)) {
+            $message = 'No se pudo parsear el archivo YAML o el formato es incorrecto.';
+            $logger?->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
+        }
+
+        return $config;
     }
 
     private function log(string $message, bool $verbose): void

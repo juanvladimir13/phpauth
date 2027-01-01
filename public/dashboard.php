@@ -19,7 +19,7 @@ $manager->guard()->refreshSession();
 
 // Si la petición es API (Accept: application/json), devolvemos JSON
 if (Guard::isJsonRequest()) {
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'message' => 'Bienvenido al Dashboard',
         'user' => [

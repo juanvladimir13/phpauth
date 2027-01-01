@@ -22,7 +22,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
   - Soporte de rol principal (`users.role_id`), múltiples roles adicionales (`phpauth.user_roles`) y permisos directos con grant/deny explícito (`phpauth.user_permissions`).
   - CRUD completo en `User`, `Role` y `Permission`.
   - Middleware `Guard` bloqueante (`requireLogin`, `requireRole`, `requireAnyRole`, `requireCan`, `requireAnyPermission`, `requireAllPermissions`) y helpers booleanos no bloqueantes (`check`, `hasRole`, `hasAnyRole`, `can`, `canAny`, `canAll`), además de `refreshSession()`.
-  - Seeder YAML (`AuthManager::seed`) con bloqueo de tags PHP inseguros (`!php/object` / `!php/const`), `yaml.decode_php=0`, advertencia ante contraseñas débiles, modo `--sync` (revoca permisos quitados del YAML) y asignación de roles adicionales (`roles: [...]`).
+  - Seeder YAML (`AuthManager::seed` / `AuthManager::parseYamlSafe`) con bloqueo de tags PHP inseguros (`!php/object` / `!php/const`), `yaml.decode_php=0`, advertencia ante contraseñas débiles, modo `--sync` (revoca permisos quitados del YAML) y asignación de roles adicionales (`roles: [...]`).
 - **Seguridad Integrada (OWASP)**:
   - **Cabeceras HTTP de seguridad** (`PhpAuth\Controllers\SecurityHeaders`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, `Strict-Transport-Security` (bajo HTTPS) y `Cache-Control: no-store`.
   - Detección de HTTPS detrás de proxy inverso (`X-Forwarded-Proto`) únicamente si `REMOTE_ADDR` está en `TRUSTED_PROXIES`.
@@ -31,7 +31,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
   - Mitigación de **XSS y CSRF** con sesiones `httponly` y `samesite=Lax`.
   - Pool **CSRF multi-pestaña** (`$_SESSION['csrf_tokens']`, máx. 10 tokens, TTL 2h, FIFO, `hash_equals`).
   - **Rate Limiting** por acción (`login`, `register`, `change_password`), IP y usuario, cabecera `Retry-After` en respuestas `429`, limpieza de registros antiguos y resolución segura de `X-Forwarded-For` (de derecha a izquierda ignorando `TRUSTED_PROXIES`).
-  - Protección administrativa: impide auto-desactivación/auto-revocación en `admin/users.php` (con paginación y control de `editable`), e impide renombrar o eliminar los roles críticos `admin` y `cliente` en `admin/roles.php`.
+  - Protección administrativa: impide auto-desactivación/auto-revocación en `admin/users.php` (con paginación y administración consistente de usuarios `editable = false`), e impide renombrar/eliminar los roles críticos `admin` y `cliente` o revocar `manage_roles`/`manage_users` del rol `admin` en `admin/roles.php`.
   - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios (`0640`), fallback a `error_log()` ante fallos de escritura, retención (`LOG_RETENTION_DAYS`), niveles configurables, formato `line`/`json`, sanitización CRLF, auditoría administrativa y enmascarado automático de credenciales, `session_id`, `selector`, `validator`, `remember` y tokens.
 - **Migraciones y mantenimiento**:
   - Migraciones SQL versionadas en `auth/migrations/` con runner CLI (`scripts/migrate.php`).

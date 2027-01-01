@@ -22,7 +22,7 @@ try {
 
     $userModel = new User();
 
-    $config = yaml_parse_file(__DIR__ . '/../auth/rbac.yml');
+    $config = \PhpAuth\Rbac\AuthManager::parseYamlSafe(__DIR__ . '/../auth/rbac.yml', $manager->logger());
     $allPermissions = is_array($config) && is_array($config['permissions'] ?? null)
         ? $config['permissions']
         : [];
