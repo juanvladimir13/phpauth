@@ -110,4 +110,19 @@ class RememberMeTest extends TestCase
 
         $this->assertArrayNotHasKey(RememberMe::COOKIE_NAME, $_COOKIE);
     }
+
+    public function testForgetAllForOtherUserDoesNotClearCurrentCookie(): void
+    {
+        $_SESSION['user_id'] = 1;
+        $_COOKIE[RememberMe::COOKIE_NAME] = str_repeat('f', 32) . ':' . str_repeat('0', 64);
+
+        $tokenModel = $this->createMock(RememberToken::class);
+        $tokenModel->expects($this->once())->method('deleteAllForUser')->with(2)->willReturn(1);
+
+        $rememberMe = new RememberMe($tokenModel, $this->createMock(User::class));
+        $this->assertSame(1, $rememberMe->forgetAllForUser(2));
+        $this->assertArrayHasKey(RememberMe::COOKIE_NAME, $_COOKIE);
+
+        unset($_COOKIE[RememberMe::COOKIE_NAME], $_SESSION['user_id']);
+    }
 }

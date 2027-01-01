@@ -80,6 +80,7 @@
         $rememberedUser = $manager->rememberMe()->consume();
         if ($rememberedUser !== null) {
             session_regenerate_id(true);
+            $_SESSION['last_regeneration'] = time();
             $userId = (int)($rememberedUser['id'] ?? 0);
             $_SESSION['user_id'] = $userId;
             $_SESSION['username'] = (string)($rememberedUser['username'] ?? '');

@@ -129,6 +129,14 @@ if ($isApi) {
                 $userRoles,
                 static fn (array $roleRow): bool => (int)$roleRow['id'] !== $primaryRoleId
             );
+            $assignedRoleIds = array_map(static fn (array $roleRow): int => (int)$roleRow['id'], $userRoles);
+            if ($primaryRoleId > 0) {
+                $assignedRoleIds[] = $primaryRoleId;
+            }
+            $availableExtraRoles = array_filter(
+                $roles,
+                static fn (array $roleRow): bool => !in_array((int)$roleRow['id'], $assignedRoleIds, true)
+            );
             ?>
             <tr>
                 <td><?= $uid ?></td>
@@ -162,12 +170,13 @@ if ($isApi) {
                             <button type="submit" title="Quitar rol adicional">×</button>
                         </form>
                     <?php endforeach; ?>
+                    <?php if ($availableExtraRoles !== []): ?>
                     <form method="POST" action="users.php" style="display:inline;">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
                         <input type="hidden" name="action" value="add_extra_role">
                         <input type="hidden" name="user_id" value="<?= $uid ?>">
                         <select name="role_id">
-                            <?php foreach ($roles as $r): ?>
+                            <?php foreach ($availableExtraRoles as $r): ?>
                                 <option value="<?= (int)$r['id'] ?>">
                                     <?= htmlspecialchars((string)$r['name']) ?>
                                 </option>
@@ -175,6 +184,7 @@ if ($isApi) {
                         </select>
                         <button type="submit">+</button>
                     </form>
+                    <?php endif; ?>
                 </td>
                 <td><?= $isActive ? 'Activo' : 'Inactivo' ?></td>
                 <td>

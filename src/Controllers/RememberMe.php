@@ -123,10 +123,12 @@ class RememberMe
         $this->clearCookie();
     }
 
-    public function forgetAllForUser(int $userId): int
+    public function forgetAllForUser(int $userId, bool $clearCurrentCookie = false): int
     {
         $deleted = $this->rememberToken->deleteAllForUser($userId);
-        $this->clearCookie();
+        if ($clearCurrentCookie || (isset($_SESSION['user_id']) && (int)$_SESSION['user_id'] === $userId)) {
+            $this->clearCookie();
+        }
         return $deleted;
     }
 

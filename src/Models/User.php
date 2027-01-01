@@ -51,7 +51,9 @@ class User extends Model
     public function findByEmail(string $email): ?array
     {
         $rows = Postgres::fetchAllParams(
-            "SELECT u.*, r.name as role_name
+            "SELECT u.id, u.username, u.email, u.celular, u.activo, u.role_id,
+                    r.name as role_name, u.phone_verified, u.editable,
+                    u.created_at, u.updated_at, u.last_access_at
              FROM phpauth.users u
              LEFT JOIN phpauth.roles r ON u.role_id = r.id
              WHERE u.email = $1",

@@ -296,22 +296,16 @@ class Auth
                 session_regenerate_id(true);
                 $_SESSION['last_regeneration'] = time();
                 $newSessionId = session_id();
-                if ($this->userSession !== null) {
-                    if ($oldSessionId !== '') {
+                if ($this->userSession !== null && $newSessionId !== '') {
+                    $newHash = hash('sha256', $newSessionId);
+                    if ($oldSessionId !== '' && $newSessionId !== $oldSessionId) {
                         $this->userSession->revoke(hash('sha256', $oldSessionId));
-                    }
-                    if ($newSessionId !== '') {
                         $userAgent = is_string($_SERVER['HTTP_USER_AGENT'] ?? null)
                             ? $_SERVER['HTTP_USER_AGENT']
                             : null;
-                        $this->userSession->create(
-                            $userId,
-                            hash('sha256', $newSessionId),
-                            $this->clientIp(),
-                            $userAgent
-                        );
-                        $this->userSession->revokeOtherSessions($userId, hash('sha256', $newSessionId));
+                        $this->userSession->create($userId, $newHash, $this->clientIp(), $userAgent);
                     }
+                    $this->userSession->revokeOtherSessions($userId, $newHash);
                 }
             } elseif ($this->userSession !== null) {
                 $this->userSession->revokeAllForUser($userId);
