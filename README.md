@@ -83,6 +83,8 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
 5. **Mantenimiento Programado (cron)**
    ```bash
    php scripts/maintenance.php
+   # O indicando retención en días para intentos de login y sesiones:
+   php scripts/maintenance.php --days=30
    ```
 
 ## Configuración de Variables de Entorno
@@ -106,7 +108,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
 ## Verificación y Calidad de Código
 
 ```bash
-composer test          # Ejecuta las 160 pruebas unitarias (505 assertions)
+composer test          # Ejecuta las 161 pruebas unitarias (509 assertions)
 composer phpstan       # Análisis estático nivel 6 en src/ y tests/ (PHPStan ^2.1)
 composer psalm         # Análisis estático nivel 8 en src/ (Psalm ^6.15)
 composer phpcs-detail  # Verificación de estilo PSR-12 en src/

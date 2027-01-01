@@ -8,11 +8,22 @@ use PGDatabase\Postgres;
 use PhpAuth\AuthRbac;
 use PhpAuth\Logging\FileLogger;
 
+$retentionDays = 30;
+foreach (array_slice($argv, 1) as $arg) {
+    if (str_starts_with($arg, '--days=')) {
+        $raw = substr($arg, 7);
+        if (is_numeric($raw) && (int)$raw > 0) {
+            $retentionDays = (int)$raw;
+        }
+    }
+}
+$retentionSeconds = $retentionDays * 86400;
+
 $manager = AuthRbac::getInstance();
 
 if (Postgres::isConnected()) {
-    $purgedAttempts = $manager->rateLimiter()->purgeOldAttempts();
-    $purgedSessions = $manager->userSessions()->purgeExpired();
+    $purgedAttempts = $manager->rateLimiter()->purgeOldAttempts($retentionSeconds);
+    $purgedSessions = $manager->userSessions()->purgeExpired($retentionSeconds);
     $purgedRemember = $manager->rememberMe()->purgeExpired();
 
     echo "Intentos de login eliminados: {$purgedAttempts}\n";

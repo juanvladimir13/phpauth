@@ -49,7 +49,7 @@ class UserSession extends Model
         return Postgres::update(
             $this->TABLE_NAME,
             ['last_activity_at' => gmdate('Y-m-d H:i:sP')],
-            ['token_hash' => $tokenHash]
+            ['token_hash' => $tokenHash, 'revoked_at' => null]
         );
     }
 
