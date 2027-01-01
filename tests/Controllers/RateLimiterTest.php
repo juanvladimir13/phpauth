@@ -193,4 +193,14 @@ class RateLimiterTest extends TestCase
 
         unset($_SERVER['HTTP_X_FORWARDED_FOR']);
     }
+
+    public function testResolveClientIpIgnoresSpoofedLeftmostForwardedIp(): void
+    {
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4, 203.0.113.5, 10.0.0.1';
+
+        $this->assertSame('203.0.113.5', RateLimiter::resolveClientIp(['10.0.0.1']));
+
+        unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+    }
 }

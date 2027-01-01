@@ -34,7 +34,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $ip = RateLimiter::resolveClientIp();
-    $passwordErrors = $manager->auth()->getPasswordPolicy()->validate($password);
 
     if ($manager->rateLimiter()->isLockedOut($ip, 'register')) {
         $retryAfter = $manager->rateLimiter()->remainingLockoutSeconds($ip, 'register');
@@ -49,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'El formato de email no es válido.';
         $statusCode = 400;
-    } elseif ($passwordErrors !== []) {
+    } elseif (($passwordErrors = $manager->auth()->getPasswordPolicy()->validate($password)) !== []) {
         $error = implode(' ', $passwordErrors);
         $statusCode = 400;
     } else {

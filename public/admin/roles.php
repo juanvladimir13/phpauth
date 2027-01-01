@@ -55,9 +55,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'update_role') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
             $name = is_string($_POST['name'] ?? null) ? trim($_POST['name']) : '';
-            if ($roleId <= 0 || $name === '' || mb_strlen($name) > 50) {
+            $roleRow = $roleId > 0 ? $roleModel->find($roleId) : [];
+            $currentName = is_string($roleRow['name'] ?? null) ? $roleRow['name'] : '';
+            if ($roleId <= 0 || empty($roleRow) || $name === '' || mb_strlen($name) > 50) {
                 $error = 'Datos de rol inválidos.';
                 $statusCode = 400;
+            } elseif (in_array($currentName, $protectedRoles, true) && $name !== $currentName) {
+                $error = 'No se puede renombrar un rol crítico del sistema.';
+                $statusCode = 403;
             } elseif ($roleModel->updateRole($roleId, $name)) {
                 $manager->logger()->notice('admin.role.updated', [
                     'actor_user_id' => $actorUserId,

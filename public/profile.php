@@ -50,7 +50,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ip = RateLimiter::resolveClientIp();
             $rateKey = 'user:' . $userId;
             $rateLimiter = $manager->rateLimiter();
-            $policyErrors = $manager->auth()->getPasswordPolicy()->validate($newPassword);
 
             if ($rateLimiter->isLockedOut($ip, 'change_password')
                 || $rateLimiter->isUserLockedOut($rateKey, 'change_password')
@@ -64,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $error = 'Demasiados intentos de cambio de contraseña. Por favor, intenta más tarde.';
                 $statusCode = 429;
-            } elseif ($policyErrors !== []) {
+            } elseif (($policyErrors = $manager->auth()->getPasswordPolicy()->validate($newPassword)) !== []) {
                 $error = implode(' ', $policyErrors);
                 $statusCode = 400;
             } elseif ($newPassword === $oldPassword) {

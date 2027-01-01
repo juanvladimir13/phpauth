@@ -531,4 +531,37 @@ class AuthTest extends TestCase
         $this->assertNotNull($result);
         $this->assertArrayNotHasKey('password_hash', $result);
     }
+
+    public function testAdminUpdateUserAllowsUpdatingNonEditableUser(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(5)
+            ->willReturn(['id' => 5, 'username' => 'system_user', 'editable' => 'f']);
+        $userMock->expects($this->once())
+            ->method('updateUser')
+            ->with(5, ['role_id' => 2])
+            ->willReturn(true);
+
+        $auth = new Auth($userMock);
+        $this->assertTrue($auth->adminUpdateUser(5, ['role_id' => 2]));
+    }
+
+    public function testUpdatePasswordRejectsInactiveUser(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('findByIdWithPassword')
+            ->with(6)
+            ->willReturn([
+                'id' => 6,
+                'activo' => 'f',
+                'password_hash' => password_hash('Old!Pass#2026', PASSWORD_ARGON2ID),
+            ]);
+        $userMock->expects($this->never())->method('updatePassword');
+
+        $auth = new Auth($userMock);
+        $this->assertFalse($auth->updatePassword(6, 'Old!Pass#2026', 'N3w!Pass#2026'));
+    }
 }

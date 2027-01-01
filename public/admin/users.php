@@ -115,7 +115,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$users = $userModel->listUsers(100, 0);
+$page = (isset($_GET['page']) && is_numeric($_GET['page'])) ? max(1, (int)$_GET['page']) : 1;
+$perPage = 50;
+$totalUsers = $userModel->countUsers();
+$totalPages = max(1, (int)ceil($totalUsers / $perPage));
+if ($page > $totalPages) {
+    $page = $totalPages;
+}
+$offset = ($page - 1) * $perPage;
+$users = $userModel->listUsers($perPage, $offset);
 $roles = $roleModel->listRoles();
 
 if ($isApi) {
@@ -126,6 +134,12 @@ if ($isApi) {
         'error' => $error !== '' ? $error : null,
         'users' => $users,
         'roles' => $roles,
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $totalUsers,
+            'total_pages' => $totalPages,
+        ],
     ]);
     exit;
 }
@@ -243,5 +257,16 @@ if ($isApi) {
         <?php endforeach; ?>
         </tbody>
     </table>
+    <?php if ($totalPages > 1): ?>
+        <nav aria-label="Paginación" style="margin-top: 12px;">
+            <?php if ($page > 1): ?>
+                <a href="users.php?page=<?= $page - 1 ?>">← Anterior</a>
+            <?php endif; ?>
+            <span>Página <?= $page ?> de <?= $totalPages ?> (<?= $totalUsers ?> usuarios)</span>
+            <?php if ($page < $totalPages): ?>
+                <a href="users.php?page=<?= $page + 1 ?>">Siguiente →</a>
+            <?php endif; ?>
+        </nav>
+    <?php endif; ?>
 </body>
 </html>

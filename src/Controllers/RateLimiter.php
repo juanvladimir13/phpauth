@@ -142,9 +142,12 @@ class RateLimiter
             return $remoteAddr;
         }
 
-        $parts = array_map('trim', explode(',', $forwardedFor));
+        $parts = array_reverse(array_map('trim', explode(',', $forwardedFor)));
         foreach ($parts as $candidate) {
-            if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+            if (
+                filter_var($candidate, FILTER_VALIDATE_IP) !== false
+                && !in_array($candidate, $trustedProxies, true)
+            ) {
                 return $candidate;
             }
         }

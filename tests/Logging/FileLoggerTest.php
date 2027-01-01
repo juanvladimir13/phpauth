@@ -201,11 +201,15 @@ class FileLoggerTest extends TestCase
         $blockingFile = $this->tempDir . '_file';
         file_put_contents($blockingFile, 'not a dir');
 
+        $previousErrorLog = ini_set('error_log', '/dev/null');
         try {
             $logger = new FileLogger($blockingFile, 'blocked', LogLevel::INFO);
             $logger->info('should.not.throw');
             $this->assertFileExists($blockingFile);
         } finally {
+            if ($previousErrorLog !== false) {
+                ini_set('error_log', $previousErrorLog);
+            }
             @unlink($blockingFile);
         }
     }

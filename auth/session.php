@@ -155,6 +155,7 @@
             $manager->logger()->info('session.revoked', [
                 'user_id' => $_SESSION['user_id'] ?? null,
             ]);
+            $manager->rememberMe()->forget();
             session_unset();
             session_destroy();
             session_start();

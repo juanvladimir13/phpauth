@@ -238,12 +238,12 @@ class Auth
 
     public function updateUser(int $userId, array $data): bool
     {
-        return $this->performUserUpdate($userId, $data, self::UPDATABLE_FIELDS);
+        return $this->performUserUpdate($userId, $data, self::UPDATABLE_FIELDS, enforceEditable: true);
     }
 
     public function adminUpdateUser(int $userId, array $data): bool
     {
-        return $this->performUserUpdate($userId, $data, self::ADMIN_UPDATABLE_FIELDS);
+        return $this->performUserUpdate($userId, $data, self::ADMIN_UPDATABLE_FIELDS, enforceEditable: false);
     }
 
     public function setUserActive(int $userId, bool $active): bool
@@ -301,6 +301,13 @@ class Auth
             ]);
             return false;
         }
+        if (array_key_exists('activo', $user) && !User::isActiveValue($user['activo'])) {
+            $this->logger->warning('auth.password.update_rejected', [
+                'user_id' => $userId,
+                'reason' => 'user_inactive',
+            ]);
+            return false;
+        }
         if (!User::passwordHashVerify($passwordOld, (string)($user['password_hash'] ?? ''))) {
             $this->logger->warning('auth.password.update_rejected', [
                 'user_id' => $userId,
@@ -309,23 +316,25 @@ class Auth
             return false;
         }
 
-        $newHash = User::passwordToHash($passwordNew);
-        if ($this->user->updatePassword($userId, $newHash)) {
+        $newPasswordHash = User::passwordToHash($passwordNew);
+        if ($this->user->updatePassword($userId, $newPasswordHash)) {
             if (session_status() === PHP_SESSION_ACTIVE && (int)($_SESSION['user_id'] ?? 0) === $userId) {
                 $oldSessionId = session_id();
                 session_regenerate_id(true);
                 $_SESSION['last_regeneration'] = time();
                 $newSessionId = session_id();
                 if ($this->userSession !== null && $newSessionId !== '') {
-                    $newHash = hash('sha256', $newSessionId);
+                    $newSessionHash = hash('sha256', $newSessionId);
                     if ($oldSessionId !== '' && $newSessionId !== $oldSessionId) {
-                        $this->userSession->revoke(hash('sha256', $oldSessionId));
-                        $userAgent = is_string($_SERVER['HTTP_USER_AGENT'] ?? null)
-                            ? $_SERVER['HTTP_USER_AGENT']
-                            : null;
-                        $this->userSession->create($userId, $newHash, $this->clientIp(), $userAgent);
+                        $oldSessionHash = hash('sha256', $oldSessionId);
+                        if (!$this->userSession->rotateTokenHash($oldSessionHash, $newSessionHash)) {
+                            $userAgent = is_string($_SERVER['HTTP_USER_AGENT'] ?? null)
+                                ? $_SERVER['HTTP_USER_AGENT']
+                                : null;
+                            $this->userSession->create($userId, $newSessionHash, $this->clientIp(), $userAgent);
+                        }
                     }
-                    $this->userSession->revokeOtherSessions($userId, $newHash);
+                    $this->userSession->revokeOtherSessions($userId, $newSessionHash);
                 }
             } elseif ($this->userSession !== null) {
                 $this->userSession->revokeAllForUser($userId);
@@ -378,8 +387,12 @@ class Auth
     /**
      * @param array<int, string> $allowedFields
      */
-    private function performUserUpdate(int $userId, array $data, array $allowedFields): bool
-    {
+    private function performUserUpdate(
+        int $userId,
+        array $data,
+        array $allowedFields,
+        bool $enforceEditable = true
+    ): bool {
         $data = array_intersect_key($data, array_flip($allowedFields));
         if (empty($data)) {
             $this->logger->warning('auth.user.update_rejected', [
@@ -407,7 +420,7 @@ class Auth
             return false;
         }
 
-        if (array_key_exists('editable', $user) && !User::isActiveValue($user['editable'])) {
+        if ($enforceEditable && array_key_exists('editable', $user) && !User::isActiveValue($user['editable'])) {
             $this->logger->warning('auth.user.update_rejected', [
                 'user_id' => $userId,
                 'reason' => 'user_not_editable',
