@@ -1,6 +1,6 @@
 # PHP Authentication & Authorization System
 
-Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks) con PostgreSQL (`ext-pgsql`).
+Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks) con PostgreSQL (`ext-pgsql` y `juanvladimir13/postgres-database ^0.2.0`).
 
 ## Requisitos
 - **PHP >= 8.4**
@@ -8,45 +8,67 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
 - PostgreSQL
 
 ## Funcionalidades
-- **Autenticación**: Registro, Login, Logout y actualización de perfil/contraseñas de forma segura.
-- **Autorización (RBAC + Permisos)**: Middleware reusable para proteger rutas por rol o permisos granulares (verificados contra PostgreSQL).
+- **Autenticación y política de contraseñas**:
+  - Registro, Login, Logout, actualización de perfil y cambio de contraseña.
+  - `PasswordPolicy` centralizada (`minLength`, `maxLength` y complejidad opcional vía `.env`).
+  - Hash con **ARGON2ID** y re-hash automático con `password_needs_rehash()` al iniciar sesión.
+  - `User::$HIDDEN_COLUMNS = ['password_hash']` (aprovecha `Model` v0.2.0) con `User::findByIdWithPassword()` para verificación interna.
+- **Sesiones activas y "Recordarme"**:
+  - Registro y revocación de sesiones en `phpauth.user_sessions` (rotación segura de `token_hash` al regenerar `session_id`).
+  - Invalidación de otras sesiones al cambiar contraseña y opción de **cerrar sesión en todos los dispositivos** (`logoutAllDevices()`).
+  - Tokens persistentes **Remember Me** (`selector:validator` con `hash_equals` y rotación de un solo uso).
+- **Autorización (RBAC extendido + Permisos)**:
+  - Soporte de rol principal (`users.role_id`), múltiples roles adicionales (`phpauth.user_roles`) y permisos directos con grant/deny explícito (`phpauth.user_permissions`).
+  - CRUD completo en `User`, `Role` y `Permission`.
+  - Middleware `Guard` bloqueante (`requireLogin`, `requireRole`, `requireAnyRole`, `requireCan`, `requireAnyPermission`, `requireAllPermissions`) y helpers booleanos no bloqueantes (`check`, `hasRole`, `hasAnyRole`, `can`, `canAny`, `canAll`), además de `refreshSession()`.
+  - Seeder YAML (`AuthManager::seed`) con modo `--sync` (revoca permisos quitados del YAML) y asignación de roles adicionales (`roles: [...]`).
 - **Seguridad Integrada**:
-  - `password_hash` con **ARGON2ID**.
-  - Prevención de **SQL Injection** mediante consultas parametrizadas de `ext-pgsql` (`pg_query_params`).
-  - Prevención de **Session Fixation** (`session_regenerate_id`).
+  - Prevención de **SQL Injection** mediante consultas parametrizadas (`pg_query_params`).
+  - Prevención de **Session Fixation** (`session_regenerate_id` con rotación de hash en BD).
   - Mitigación de **XSS y CSRF** con sesiones `httponly` y `samesite=Lax`.
-  - Protección activa contra **CSRF** mediante validación de tokens únicos de un solo uso con `hash_equals`.
-  - Prevención de ataques de **fuerza bruta** (Rate Limiting por IP y por usuario).
+  - Pool **CSRF multi-pestaña** (`$_SESSION['csrf_tokens']`, máx. 10 tokens, TTL 2h, FIFO, `hash_equals`).
+  - **Rate Limiting** por acción (`login`, `register`, etc.), IP y usuario, cabecera `Retry-After` en respuestas `429`, limpieza de registros antiguos y soporte configurable de proxies confiables (`TRUSTED_PROXIES`).
   - Timeout por inactividad de sesión configurable vía `SESSION_TIMEOUT`.
-  - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios, niveles configurables, formato `line`/`json`, sanitización CRLF y enmascarado automático de credenciales y tokens.
+  - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios, retención (`LOG_RETENTION_DAYS`), niveles configurables, formato `line`/`json`, sanitización CRLF y enmascarado automático de credenciales y tokens.
+- **Migraciones y mantenimiento**:
+  - Migraciones SQL versionadas en `auth/migrations/` con runner CLI (`scripts/migrate.php`).
+  - Script CLI `scripts/maintenance.php` para purga de intentos antiguos, sesiones/tokens expirados y logs vencidos.
 
 ## Casos de Uso Soportados
-- Paneles de administración o portales en HTML directo (Views tradicionales).
-- Funcionalidades API que devuelven JSON si se detecta la cabecera `Accept: application/json` en los endpoints (`/login.php`, `/register.php`, `/logout.php`, `/dashboard.php`).
+- Paneles de administración y portales HTML:
+  - `/login.php`, `/register.php`, `/logout.php`, `/dashboard.php`, `/forbidden.php`
+  - `/profile.php` (edición de perfil, cambio de contraseña y cierre de todas las sesiones)
+  - `/admin/users.php` (`manage_users`: roles principal/adicionales, activar/desactivar, revocar sesiones)
+  - `/admin/roles.php` (`manage_roles`: crear/renombrar/eliminar roles, crear permisos, asignar/revocar permisos)
+- Endpoints JSON si se envía la cabecera `Accept: application/json`.
 
 ## Instalación
 
 1. **Base de Datos**
-   - Asegúrate de tener PostgreSQL ejecutándose.
-   - Crea tu base de datos (por ejemplo, `auth_db`).
-   - Ejecuta el script SQL para inicializar el esquema (es idempotente):
+   - Asegúrate de tener PostgreSQL ejecutándose y crea tu base de datos (ej. `auth_db`).
+   - **Instalación nueva** (esquema completo idempotente):
      ```bash
      psql -U postgres -d auth_db -f auth/schema.sql
      ```
+   - **Actualización de una base existente** (migraciones versionadas):
+     ```bash
+     php scripts/migrate.php --status
+     php scripts/migrate.php
+     ```
 
 2. **Variables de Entorno**
-   - Copia `.env.example` a `.env`:
+   - Copia `.env.example` a `.env` y ajusta la conexión PostgreSQL, `SESSION_TIMEOUT`, `LOG_*`, `REMEMBER_ME_TTL`, `TRUSTED_PROXIES` y `PASSWORD_*`:
      ```bash
      cp .env.example .env
      ```
-   - Edita el archivo `.env` configurando los datos de tu conexión PostgreSQL, `SESSION_TIMEOUT` y las opciones de logging (`LOG_ENABLED`, `LOG_PATH`, `LOG_CHANNEL`, `LOG_LEVEL`, `LOG_FORMAT`).
 
 3. **Datos Iniciales (Seeder RBAC)**
-   - Ejecuta el seeder YAML para crear permisos, roles (incluido `cliente` sin privilegios) y usuarios de ejemplo:
-     ```bash
-     php scripts/rbac_yaml_demo.php
-     ```
-   - *(Opcional)* También puedes ejecutar el demo programático:
+   ```bash
+   php scripts/rbac_yaml_demo.php
+   # O en modo sincronización (revoca permisos quitados del YAML):
+   php scripts/rbac_yaml_demo.php --sync
+   ```
+   - *(Opcional)* Demo programático:
      ```bash
      php scripts/rbac_demo.php
      ```
@@ -58,67 +80,39 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
    php -S localhost:8013 -t public/
    ```
 
-## Configuración de Logging
+5. **Mantenimiento Programado (cron)**
+   ```bash
+   php scripts/maintenance.php
+   ```
 
-El sistema escribe archivos diarios en `{LOG_PATH}/{LOG_CHANNEL}-{YYYY-MM-DD}.log` y enmascara automáticamente claves sensibles (`password`, `password_hash`, `csrf_token`, `token`, `secret`, etc.) con `[REDACTED]`.
+## Configuración de Variables de Entorno
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `LOG_ENABLED` | `true` | Activa o desactiva el logging (`false`, `0`, `off`, `no` usan `NullLogger`) |
-| `LOG_PATH` | `logs` | Directorio de salida (relativo a la raíz del proyecto o absoluto) |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | — | Credenciales PostgreSQL |
+| `DB_SSLMODE`, `DB_CONNECT_TIMEOUT`, `DB_STATEMENT_TIMEOUT`, `DB_STRICT_ENV` | opcionales | Parámetros adicionales soportados por `juanvladimir13/postgres-database v0.2.0` |
+| `SESSION_TIMEOUT` | `3600` | Segundos de inactividad antes de expirar la sesión |
+| `REMEMBER_ME_TTL` | `2592000` | Duración en segundos de la cookie "Recordarme" (30 días) |
+| `TRUSTED_PROXIES` | vacío | Lista separada por comas de proxies confiables para `X-Forwarded-For` |
+| `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `8` / `128` | Longitud mínima y máxima de contraseña |
+| `PASSWORD_REQUIRE_UPPER` / `LOWER` / `DIGIT` / `SYMBOL` | `false` | Reglas opcionales de complejidad |
+| `LOG_ENABLED` | `true` | Activa/desactiva logging (`false`, `0`, `off`, `no` usan `NullLogger`) |
+| `LOG_PATH` | `logs` | Directorio de salida |
 | `LOG_CHANNEL` | `phpauth` | Prefijo del archivo y nombre del canal |
-| `LOG_LEVEL` | `info` | Nivel mínimo (`debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency`) |
-| `LOG_FORMAT` | `line` | Formato de escritura (`line` o `json` / NDJSON) |
-
-Eventos registrados por componente:
-- `auth.*` (`auth.login.success`, `auth.login.failed`, `auth.logout`, `auth.register.*`, `auth.user.*`, `auth.password.*`)
-- `guard.*` (`guard.access_denied`, `guard.open_redirect_blocked`)
-- `csrf.*` (`csrf.verification_failed`, `csrf.verified`)
-- `rate_limit.*` (`rate_limit.ip_locked`, `rate_limit.user_locked`, `rate_limit.attempt_recorded`, `rate_limit.attempt_record_failed`)
-- `rbac.*` (`rbac.seed.started`, `rbac.seed.completed`, `rbac.seed.error`, permisos, roles y usuarios)
-- `session.*` (`session.expired`, `session.regenerated`)
-- `register.missing_default_role` (`critical`)
-
-También puedes inyectar un logger personalizado que implemente `PhpAuth\Logging\LoggerInterface`:
-```php
-$manager = AuthRbac::getInstance();
-$manager->setLogger($customLogger);
-```
-
-## Pruebas de Uso
-1. Entra a `http://localhost:8013/register.php` y regístrate. El sistema asigna dinámicamente el rol `cliente` (sin el permiso `view_dashboard`).
-2. Al ingresar e intentar navegar a `http://localhost:8013/dashboard.php`, el sistema **denegará** el acceso.
-3. Puedes ascender a tu usuario en PostgreSQL asignándole el rol `admin` (o cualquier rol con `view_dashboard`).
-4. Vuelve a iniciar sesión; ahora el Dashboard cargará sin problema.
-
-En cualquier archivo (ya sea vista o endpoint API), solo requieres el autoload de Composer, `session.php`, y hacer uso de `AuthRbac`:
-```php
-require_once __DIR__ . '/../vendor/autoload.php';
-require_once __DIR__ . '/../auth/session.php';
-
-use PhpAuth\AuthRbac;
-
-$manager = AuthRbac::getInstance();
-
-// Protege que el usuario esté logueado obligatoriamente y activo en BD
-$manager->guard()->requireLogin('/login.php');
-
-// (Opcional) Protege por rol (verificado en BD)
-$manager->guard()->requireRole('admin', '/login.php');
-
-// (Opcional) Protege por permiso granular (verificado en BD)
-$manager->guard()->requireCan('manage_users', '/login.php');
-
-// (Opcional) Registra eventos en el logger configurado
-$manager->logger()->info('accion.personalizada', ['user_id' => $_SESSION['user_id'] ?? null]);
-```
+| `LOG_LEVEL` | `info` | Nivel mínimo (`debug` .. `emergency`) |
+| `LOG_FORMAT` | `line` | Formato (`line` o `json` / NDJSON) |
+| `LOG_RETENTION_DAYS` | `30` (`0` en constructor) | Días de retención para `FileLogger::pruneOldLogs()` |
 
 ## Verificación y Calidad de Código
 
 ```bash
-composer test          # Ejecuta las 137 pruebas unitarias (PHPUnit ^11.5)
+composer test          # Ejecuta las 160 pruebas unitarias (505 assertions)
 composer phpstan       # Análisis estático nivel 6 en src/ y tests/ (PHPStan ^2.1)
 composer psalm         # Análisis estático nivel 8 en src/ (Psalm ^6.15)
 composer phpcs-detail  # Verificación de estilo PSR-12 en src/
 composer phpcs-fixer   # Auto-corrección PSR-12 en src/
 ```
+
+## Nota sobre `ext-psr`
+
+El sistema usa `PhpAuth\Logging\*` (sin implementar `Psr\Log\LoggerInterface` directamente en `src/`) para evitar conflictos en entornos donde `ext-psr 1.2.0` está cargado (sobrescribe `Psr\Log\LoggerInterface` con PSR-3 v1.0 frente a `psr/log ^3.0` traído por `juanvladimir13/postgres-database v0.2.0`).
