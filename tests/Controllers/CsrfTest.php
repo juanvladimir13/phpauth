@@ -121,4 +121,13 @@ class CsrfTest extends TestCase
         $_SESSION['csrf_tokens']['expired-token'] = time() - (Csrf::DEFAULT_TTL + 10);
         $this->assertFalse(Csrf::verifyToken('expired-token'));
     }
+
+    public function testLegacyTokenDoesNotResurrectWhenPoolExists(): void
+    {
+        $_SESSION['csrf_tokens'] = ['valid-pool-token' => time()];
+        $_SESSION['csrf_token'] = 'purged-legacy-token';
+
+        $this->assertFalse(Csrf::verifyToken('purged-legacy-token'));
+        $this->assertTrue(Csrf::verifyToken('valid-pool-token'));
+    }
 }

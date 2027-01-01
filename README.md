@@ -4,7 +4,7 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
 
 ## Requisitos
 - **PHP >= 8.4**
-- Extensiones: `ext-pgsql`, `ext-yaml`
+- Extensiones: `ext-mbstring`, `ext-pgsql`, `ext-yaml`
 - PostgreSQL
 
 ## Funcionalidades

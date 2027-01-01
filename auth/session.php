@@ -118,9 +118,28 @@
 
     $_SESSION['last_activity'] = time();
 
-    // Session fixation mitigation: regenerar ID
+    // Session fixation mitigation: regenerar ID y rotar hash en BD si está autenticado
+    $rotateSessionHash = static function (string $oldSessionId): void {
+        $newSessionId = session_id();
+        if (
+            $oldSessionId !== ''
+            && $newSessionId !== ''
+            && $newSessionId !== $oldSessionId
+            && isset($_SESSION['user_id'])
+            && class_exists(\PhpAuth\AuthRbac::class)
+            && \PGDatabase\Postgres::isConnected()
+        ) {
+            \PhpAuth\AuthRbac::getInstance()->userSessions()->rotateTokenHash(
+                hash('sha256', $oldSessionId),
+                hash('sha256', $newSessionId)
+            );
+        }
+    };
+
     if (!isset($_SESSION['last_regeneration'])) {
+        $oldSessionId = session_id();
         session_regenerate_id(true);
+        $rotateSessionHash($oldSessionId);
         $_SESSION['last_regeneration'] = time();
         if (class_exists(\PhpAuth\AuthRbac::class)) {
             \PhpAuth\AuthRbac::getInstance()->logger()->debug('session.regenerated', [
@@ -129,7 +148,9 @@
             ]);
         }
     } elseif (time() - (int)$_SESSION['last_regeneration'] > 300) { // Cada 5 min
+        $oldSessionId = session_id();
         session_regenerate_id(false);
+        $rotateSessionHash($oldSessionId);
         $_SESSION['last_regeneration'] = time();
         if (class_exists(\PhpAuth\AuthRbac::class)) {
             \PhpAuth\AuthRbac::getInstance()->logger()->debug('session.regenerated', [

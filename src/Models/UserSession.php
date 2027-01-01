@@ -53,6 +53,18 @@ class UserSession extends Model
         );
     }
 
+    public function rotateTokenHash(string $oldTokenHash, string $newTokenHash): bool
+    {
+        $rows = Postgres::fetchAllParams(
+            "UPDATE {$this->TABLE_NAME}
+             SET token_hash = $2, last_activity_at = CURRENT_TIMESTAMP
+             WHERE token_hash = $1 AND revoked_at IS NULL
+             RETURNING id",
+            [$oldTokenHash, $newTokenHash]
+        );
+        return !empty($rows);
+    }
+
     public function revoke(string $tokenHash): bool
     {
         $rows = Postgres::fetchAllParams(

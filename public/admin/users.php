@@ -113,6 +113,7 @@ if ($isApi) {
                 <th>Usuario</th>
                 <th>Email</th>
                 <th>Rol principal</th>
+                <th>Roles adicionales</th>
                 <th>Estado</th>
                 <th>Acciones</th>
             </tr>
@@ -122,6 +123,12 @@ if ($isApi) {
             <?php
             $uid = (int)$u['id'];
             $isActive = \PhpAuth\Models\User::isActiveValue($u['activo'] ?? false);
+            $userRoles = $userModel->getRoles($uid);
+            $primaryRoleId = (int)($u['role_id'] ?? 0);
+            $extraRoles = array_filter(
+                $userRoles,
+                static fn (array $roleRow): bool => (int)$roleRow['id'] !== $primaryRoleId
+            );
             ?>
             <tr>
                 <td><?= $uid ?></td>
@@ -142,6 +149,31 @@ if ($isApi) {
                             <?php endforeach; ?>
                         </select>
                         <button type="submit">Guardar</button>
+                    </form>
+                </td>
+                <td>
+                    <?php foreach ($extraRoles as $er): ?>
+                        <form method="POST" action="users.php" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                            <input type="hidden" name="action" value="remove_extra_role">
+                            <input type="hidden" name="user_id" value="<?= $uid ?>">
+                            <input type="hidden" name="role_id" value="<?= (int)$er['id'] ?>">
+                            <?= htmlspecialchars((string)$er['name']) ?>
+                            <button type="submit" title="Quitar rol adicional">×</button>
+                        </form>
+                    <?php endforeach; ?>
+                    <form method="POST" action="users.php" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                        <input type="hidden" name="action" value="add_extra_role">
+                        <input type="hidden" name="user_id" value="<?= $uid ?>">
+                        <select name="role_id">
+                            <?php foreach ($roles as $r): ?>
+                                <option value="<?= (int)$r['id'] ?>">
+                                    <?= htmlspecialchars((string)$r['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit">+</button>
                     </form>
                 </td>
                 <td><?= $isActive ? 'Activo' : 'Inactivo' ?></td>

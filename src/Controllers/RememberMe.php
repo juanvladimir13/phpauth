@@ -156,12 +156,13 @@ class RememberMe
 
     private function clearCookie(): void
     {
+        unset($_COOKIE[self::COOKIE_NAME]);
+
         if (headers_sent()) {
             return;
         }
 
         $this->setCookie('', time() - 42000);
-        unset($_COOKIE[self::COOKIE_NAME]);
     }
 
     private static function resolveTtlFromEnv(): int

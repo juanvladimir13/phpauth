@@ -288,12 +288,14 @@ class AuthManager
 
             $existingUser = $this->userModel->findByUsername($username);
             if ($existingUser) {
+                $existingUserId = (int)$existingUser['id'];
                 $this->logger->debug('rbac.user.skipped', [
                     'username' => $username,
                     'reason' => 'username_exists',
-                    'id' => (int)$existingUser['id'],
+                    'id' => $existingUserId,
                 ]);
                 $this->log("  [SKIP] Usuario '{$username}' ya existe (id={$existingUser['id']})\n", $verbose);
+                $this->assignExtraRoles($existingUserId, $username, $roleName, $cfg, $roleIds);
                 continue;
             }
 
@@ -318,25 +320,7 @@ class AuthManager
                     'role' => $roleName,
                 ]);
                 $this->log("  [CREADO] Usuario '{$username}' → rol '{$roleName}' (id={$userId})\n", $verbose);
-
-                $extraRoles = is_array($cfg['roles'] ?? null) ? $cfg['roles'] : [];
-                foreach ($extraRoles as $extraRoleName) {
-                    if (!is_string($extraRoleName) || $extraRoleName === '' || $extraRoleName === $roleName) {
-                        continue;
-                    }
-                    $extraRoleId = $roleIds[$extraRoleName] ?? null;
-                    if ($extraRoleId === null) {
-                        $foundRole = $this->roleModel->findByName($extraRoleName);
-                        $extraRoleId = $foundRole ? (int)$foundRole['id'] : null;
-                    }
-                    if ($extraRoleId !== null && $this->userModel->addRole($userId, $extraRoleId)) {
-                        $this->logger->info('rbac.user.extra_role_assigned', [
-                            'user_id' => $userId,
-                            'username' => $username,
-                            'role' => $extraRoleName,
-                        ]);
-                    }
-                }
+                $this->assignExtraRoles($userId, $username, $roleName, $cfg, $roleIds);
             } else {
                 $this->logger->error('rbac.user.failed', [
                     'username' => $username,
@@ -346,6 +330,37 @@ class AuthManager
             }
         }
         $this->log("\n", $verbose);
+    }
+
+    /**
+     * @param array<mixed> $cfg
+     * @param array<string, int> $roleIds
+     */
+    private function assignExtraRoles(
+        int $userId,
+        string $username,
+        string $primaryRole,
+        array $cfg,
+        array $roleIds
+    ): void {
+        $extraRoles = is_array($cfg['roles'] ?? null) ? $cfg['roles'] : [];
+        foreach ($extraRoles as $extraRoleName) {
+            if (!is_string($extraRoleName) || $extraRoleName === '' || $extraRoleName === $primaryRole) {
+                continue;
+            }
+            $extraRoleId = $roleIds[$extraRoleName] ?? null;
+            if ($extraRoleId === null) {
+                $foundRole = $this->roleModel->findByName($extraRoleName);
+                $extraRoleId = $foundRole ? (int)$foundRole['id'] : null;
+            }
+            if ($extraRoleId !== null && $this->userModel->addRole($userId, $extraRoleId)) {
+                $this->logger->info('rbac.user.extra_role_assigned', [
+                    'user_id' => $userId,
+                    'username' => $username,
+                    'role' => $extraRoleName,
+                ]);
+            }
+        }
     }
 
     private function log(string $message, bool $verbose): void

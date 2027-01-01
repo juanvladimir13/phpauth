@@ -100,22 +100,23 @@ class Csrf
      */
     private static function readPool(): array
     {
-        $pool = [];
         if (is_array($_SESSION['csrf_tokens'] ?? null)) {
+            $pool = [];
             foreach ($_SESSION['csrf_tokens'] as $storedToken => $createdAt) {
                 if (is_string($storedToken) && $storedToken !== '' && is_int($createdAt)) {
                     $pool[$storedToken] = $createdAt;
                 }
             }
+            return $pool;
         }
 
-        // Compatibilidad con sesiones que solo tengan $_SESSION['csrf_token']
+        // Compatibilidad únicamente al migrar sesiones legacy sin pool csrf_tokens
         $legacyToken = $_SESSION['csrf_token'] ?? null;
-        if (is_string($legacyToken) && $legacyToken !== '' && !isset($pool[$legacyToken])) {
-            $pool[$legacyToken] = time();
+        if (is_string($legacyToken) && $legacyToken !== '') {
+            return [$legacyToken => time()];
         }
 
-        return $pool;
+        return [];
     }
 
     /**

@@ -9,7 +9,7 @@ use PhpAuth\Models\UserSession;
 
 class Auth
 {
-    private const UPDATABLE_FIELDS = ['username', 'email', 'celular', 'activo', 'editable'];
+    private const UPDATABLE_FIELDS = ['username', 'email', 'celular'];
     private const ADMIN_UPDATABLE_FIELDS = ['username', 'email', 'celular', 'activo', 'editable', 'role_id'];
 
     private const DUMMY_PASSWORD_HASH =
@@ -273,8 +273,8 @@ class Auth
             return false;
         }
 
-        $user = $this->user->find($userId);
-        if (empty($user)) {
+        $user = $this->user->findByIdWithPassword($userId);
+        if ($user === null) {
             $this->logger->warning('auth.password.update_rejected', [
                 'user_id' => $userId,
                 'reason' => 'user_not_found',
@@ -294,6 +294,7 @@ class Auth
             if (session_status() === PHP_SESSION_ACTIVE && (int)($_SESSION['user_id'] ?? 0) === $userId) {
                 $oldSessionId = session_id();
                 session_regenerate_id(true);
+                $_SESSION['last_regeneration'] = time();
                 $newSessionId = session_id();
                 if ($this->userSession !== null) {
                     if ($oldSessionId !== '') {
@@ -469,6 +470,8 @@ class Auth
 
     private function clientIp(): ?string
     {
-        return is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null;
+        return isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+            ? RateLimiter::resolveClientIp()
+            : null;
     }
 }

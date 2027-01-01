@@ -131,7 +131,10 @@ if ($isApi) {
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
         <input type="hidden" name="action" value="update_password">
         <label>Contraseña actual: <input type="password" name="password_old" required></label><br><br>
-        <label>Nueva contraseña: <input type="password" name="password_new" minlength="8" required></label><br><br>
+        <label>Nueva contraseña:
+            <input type="password" name="password_new"
+                   minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>" required>
+        </label><br><br>
         <button type="submit">Actualizar contraseña</button>
     </form>
 

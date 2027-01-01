@@ -17,7 +17,7 @@
 - Namespace `PhpAuth\` maps to `src/`, `Tests\` maps to `tests/`
 - EditorConfig: 4-space indent, LF, 120-char line limit (2-space for JS/HTML)
 - `composer.lock` is gitignored (lock intentionally excluded)
-- Requires **PHP >= 8.4** (`composer.json require.php`), `ext-pgsql`, and `ext-yaml`
+- Requires **PHP >= 8.4** (`composer.json require.php`), `ext-mbstring`, `ext-pgsql`, and `ext-yaml`
 - Logging uses a self-contained PSR-3-styled contract in `PhpAuth\Logging\*` (no `psr/log` dependency) to avoid runtime conflicts with `ext-psr 1.2.0` (`Psr\Log\LoggerInterface` v1.0)
 
 ## Project structure
@@ -46,5 +46,5 @@
 - Test framework: phpunit ^11.5 installed, config at `phpunit.xml.dist` (cache at `.phpunit.cache`)
 - Test bootstrap: `tests/bootstrap.php` — sets `LOG_ENABLED=false` (prevents creating `./logs/` during tests) and suppresses pg_connect/header/session warnings in CLI
 - No CI workflows present
-- External dependency: `juanvladimir13/postgres-database ^0.1.7` (`ext-pgsql`, `pg_query_params`)
+- External dependency: `juanvladimir13/postgres-database ^0.2.0` (`ext-pgsql`, `pg_query_params`, `psr/log ^3.0`)
 - Static analysis: phpstan level 6 (src + tests), psalm level 8 (src only)

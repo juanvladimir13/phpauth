@@ -94,4 +94,20 @@ class RememberMeTest extends TestCase
         $rememberMe = new RememberMe($tokenModel, $this->createMock(User::class));
         $this->assertSame(3, $rememberMe->forgetAllForUser(9));
     }
+
+    public function testForgetClearsCookieSuperglobalEvenWhenHeadersSent(): void
+    {
+        $_COOKIE[RememberMe::COOKIE_NAME] = str_repeat('a', 32) . ':' . str_repeat('b', 64);
+
+        $tokenModel = $this->createMock(RememberToken::class);
+        $tokenModel->expects($this->once())
+            ->method('deleteBySelector')
+            ->with(str_repeat('a', 32))
+            ->willReturn(true);
+
+        $rememberMe = new RememberMe($tokenModel, $this->createMock(User::class));
+        $rememberMe->forget();
+
+        $this->assertArrayNotHasKey(RememberMe::COOKIE_NAME, $_COOKIE);
+    }
 }

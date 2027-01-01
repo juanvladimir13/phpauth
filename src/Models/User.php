@@ -9,6 +9,8 @@ class User extends Model
 {
     protected string $TABLE_NAME = 'phpauth.users';
     protected int $id = 0;
+    /** @var list<string> */
+    protected array $HIDDEN_COLUMNS = ['password_hash'];
 
     #[\Override]
     public function setRequest(array $request): void
@@ -20,6 +22,18 @@ class User extends Model
     public function getData(): array
     {
         return $this->getValues();
+    }
+
+    public function findByIdWithPassword(int $userId): ?array
+    {
+        $rows = Postgres::fetchAllParams(
+            "SELECT u.*, r.name as role_name
+             FROM phpauth.users u
+             LEFT JOIN phpauth.roles r ON u.role_id = r.id
+             WHERE u.id = $1",
+            [(string)$userId]
+        );
+        return $rows[0] ?? null;
     }
 
     public function findByUsername(string $username): ?array

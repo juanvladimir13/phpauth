@@ -313,6 +313,8 @@ class Guard
 
     private function clientIp(): ?string
     {
-        return is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null;
+        return isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+            ? RateLimiter::resolveClientIp()
+            : null;
     }
 }

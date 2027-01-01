@@ -166,7 +166,16 @@ if ($isApi) {
             <?php $rid = (int)$r['id']; ?>
             <tr>
                 <td><?= $rid ?></td>
-                <td><?= htmlspecialchars((string)$r['name']) ?></td>
+                <td>
+                    <form method="POST" action="roles.php" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                        <input type="hidden" name="action" value="update_role">
+                        <input type="hidden" name="role_id" value="<?= $rid ?>">
+                        <input type="text" name="name" maxlength="50"
+                               value="<?= htmlspecialchars((string)$r['name']) ?>" required>
+                        <button type="submit">Renombrar</button>
+                    </form>
+                </td>
                 <td>
                     <?php foreach ($rolePermissions[$rid] as $p): ?>
                         <form method="POST" action="roles.php" style="display:inline;">

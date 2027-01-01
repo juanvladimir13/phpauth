@@ -283,9 +283,9 @@ class AuthTest extends TestCase
     {
         $userMock = $this->createMock(User::class);
         $userMock->expects($this->once())
-            ->method('find')
+            ->method('findByIdWithPassword')
             ->with(1)
-            ->willReturn([]);
+            ->willReturn(null);
 
         $this->auth = new Auth($userMock);
 
@@ -296,7 +296,7 @@ class AuthTest extends TestCase
     public function testUpdatePasswordReturnsFalseWhenNewPasswordEmpty(): void
     {
         $userMock = $this->createMock(User::class);
-        $userMock->expects($this->never())->method('find');
+        $userMock->expects($this->never())->method('findByIdWithPassword');
         $userMock->expects($this->never())->method('updatePassword');
 
         $this->auth = new Auth($userMock);
@@ -307,7 +307,7 @@ class AuthTest extends TestCase
     public function testUpdatePasswordReturnsFalseWhenNewPasswordTooShort(): void
     {
         $userMock = $this->createMock(User::class);
-        $userMock->expects($this->never())->method('find');
+        $userMock->expects($this->never())->method('findByIdWithPassword');
         $userMock->expects($this->never())->method('updatePassword');
 
         $this->auth = new Auth($userMock);
@@ -319,7 +319,7 @@ class AuthTest extends TestCase
     {
         $userMock = $this->createMock(User::class);
         $userMock->expects($this->once())
-            ->method('find')
+            ->method('findByIdWithPassword')
             ->with(1)
             ->willReturn(['id' => 1, 'password_hash' => password_hash('correct', PASSWORD_ARGON2ID)]);
 
@@ -333,7 +333,7 @@ class AuthTest extends TestCase
     {
         $userMock = $this->createMock(User::class);
         $userMock->expects($this->once())
-            ->method('find')
+            ->method('findByIdWithPassword')
             ->with(1)
             ->willReturn(['id' => 1, 'password_hash' => password_hash('old', PASSWORD_ARGON2ID)]);
         $userMock->expects($this->once())
@@ -356,7 +356,7 @@ class AuthTest extends TestCase
     {
         $userMock = $this->createMock(User::class);
         $userMock->expects($this->once())
-            ->method('find')
+            ->method('findByIdWithPassword')
             ->with(1)
             ->willReturn(['id' => 1, 'password_hash' => password_hash('old', PASSWORD_ARGON2ID)]);
         $userMock->expects($this->once())
@@ -389,6 +389,11 @@ class AuthTest extends TestCase
         $userMock->method('updateLastAccess')->willReturn(true);
         $userMock->method('createUser')->willReturn(10);
         $userMock->method('find')->willReturn([
+            'id' => 9,
+            'username' => 'maria',
+            'editable' => 't',
+        ]);
+        $userMock->method('findByIdWithPassword')->willReturn([
             'id' => 9,
             'username' => 'maria',
             'password_hash' => password_hash($password, PASSWORD_ARGON2ID),
@@ -472,5 +477,16 @@ class AuthTest extends TestCase
         $this->assertNotNull($result);
         $this->assertSame('sofia_new', $_SESSION['username']);
         $this->assertSame('editor', $_SESSION['role']);
+    }
+
+    public function testUpdateUserRejectsPrivilegedFields(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('updateUser');
+
+        $auth = new Auth($userMock);
+        $this->assertFalse($auth->updateUser(4, ['activo' => false]));
+        $this->assertFalse($auth->updateUser(4, ['editable' => false]));
+        $this->assertFalse($auth->updateUser(4, ['role_id' => 1]));
     }
 }

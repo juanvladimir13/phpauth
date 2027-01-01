@@ -311,4 +311,40 @@ YAML;
             unlink($tempFile);
         }
     }
+
+    public function testSeedAssignsExtraRolesToExistingUser(): void
+    {
+        $tempFile = tempnam(sys_get_temp_dir(), 'rbac_extra_');
+        file_put_contents(
+            $tempFile,
+            "roles:\n  admin: []\n  editor: []\nusers:\n"
+            . "  - username: juan\n    email: juan@example.com\n    password: password123\n"
+            . "    role: admin\n    roles:\n      - editor\n"
+        );
+
+        $roleMock = $this->createMock(Role::class);
+        $roleMock->method('findByName')->willReturnMap([
+            ['admin', ['id' => 1, 'name' => 'admin']],
+            ['editor', ['id' => 2, 'name' => 'editor']],
+        ]);
+        $roleMock->method('getPermissions')->willReturn([]);
+
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('findByUsername')
+            ->with('juan')
+            ->willReturn(['id' => 42, 'username' => 'juan']);
+        $userMock->expects($this->once())
+            ->method('addRole')
+            ->with(42, 2)
+            ->willReturn(true);
+
+        $manager = new AuthManager($roleMock, $this->createMock(Permission::class), $userMock);
+
+        try {
+            $manager->seed($tempFile, verbose: false);
+        } finally {
+            unlink($tempFile);
+        }
+    }
 }

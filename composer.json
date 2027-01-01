@@ -15,6 +15,7 @@
     "prefer-stable": true,
     "require": {
         "php": ">=8.4",
+        "ext-mbstring": "*",
         "ext-pgsql": "*",
         "ext-yaml": "*",
         "juanvladimir13/postgres-database": "^0.2.0"

@@ -93,7 +93,10 @@ if ($isApi && ($error !== '' || $success !== '')) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
             <label>Usuario: <input type="text" name="username" maxlength="50" required></label><br><br>
             <label>Email: <input type="email" name="email" maxlength="255" required></label><br><br>
-            <label>Contraseña: <input type="password" name="password" minlength="8" required></label><br><br>
+            <label>Contraseña:
+                <input type="password" name="password"
+                       minlength="<?= $manager->auth()->getPasswordPolicy()->getMinLength() ?>" required>
+            </label><br><br>
             <button type="submit">Registrarme</button>
         </form>
     <?php endif; ?>
