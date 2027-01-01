@@ -1,0 +1,168 @@
+<?php
+
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/../../auth/session.php';
+
+use PhpAuth\AuthRbac;
+use PhpAuth\Controllers\Guard;
+
+$manager = AuthRbac::getInstance();
+$manager->guard()->requireCan('manage_users', '/forbidden.php', '/login.php');
+$manager->guard()->refreshSession();
+
+$isApi = Guard::isJsonRequest();
+$userModel = $manager->rbac()->getUserModel();
+$roleModel = $manager->rbac()->getRoleModel();
+$error = '';
+$success = '';
+$statusCode = 200;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $csrfToken = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
+    if (!AuthRbac::csrfVerify($csrfToken)) {
+        http_response_code(403);
+        if ($isApi) {
+            header('Content-Type: application/json');
+            echo json_encode(['error' => 'Token CSRF inválido.']);
+            exit;
+        }
+        $error = 'Token CSRF inválido o sesión expirada.';
+        $statusCode = 403;
+    } else {
+        $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+        $targetUserId = is_numeric($_POST['user_id'] ?? null) ? (int)$_POST['user_id'] : 0;
+
+        if ($targetUserId <= 0) {
+            $error = 'ID de usuario inválido.';
+            $statusCode = 400;
+        } elseif ($action === 'assign_role') {
+            $roleIdRaw = $_POST['role_id'] ?? '';
+            $roleId = ($roleIdRaw !== '' && is_numeric($roleIdRaw)) ? (int)$roleIdRaw : null;
+            if ($manager->auth()->adminUpdateUser($targetUserId, ['role_id' => $roleId])) {
+                $success = 'Rol principal actualizado.';
+            } else {
+                $error = 'No se pudo actualizar el rol.';
+                $statusCode = 400;
+            }
+        } elseif ($action === 'add_extra_role') {
+            $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
+            if ($roleId > 0 && $userModel->addRole($targetUserId, $roleId)) {
+                $success = 'Rol adicional asignado.';
+            } else {
+                $error = 'No se pudo asignar el rol adicional.';
+                $statusCode = 400;
+            }
+        } elseif ($action === 'remove_extra_role') {
+            $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
+            if ($roleId > 0 && $userModel->removeRole($targetUserId, $roleId)) {
+                $success = 'Rol adicional removido.';
+            } else {
+                $error = 'No se pudo remover el rol adicional.';
+                $statusCode = 400;
+            }
+        } elseif ($action === 'toggle_active') {
+            $active = isset($_POST['activo']) && $_POST['activo'] === '1';
+            if ($manager->auth()->setUserActive($targetUserId, $active)) {
+                $success = $active ? 'Usuario activado.' : 'Usuario desactivado y sesiones revocadas.';
+            } else {
+                $error = 'No se pudo cambiar el estado del usuario.';
+                $statusCode = 400;
+            }
+        } elseif ($action === 'revoke_sessions') {
+            $manager->auth()->logoutAllDevices($targetUserId);
+            $success = 'Todas las sesiones del usuario fueron revocadas.';
+        } else {
+            $error = 'Acción no válida.';
+            $statusCode = 400;
+        }
+    }
+}
+
+$users = $userModel->listUsers(100, 0);
+$roles = $roleModel->listRoles();
+
+if ($isApi) {
+    http_response_code($statusCode);
+    header('Content-Type: application/json');
+    echo json_encode([
+        'message' => $success !== '' ? $success : null,
+        'error' => $error !== '' ? $error : null,
+        'users' => $users,
+        'roles' => $roles,
+    ]);
+    exit;
+}
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Gestión de Usuarios</title>
+</head>
+<body>
+    <h2>Gestión de Usuarios</h2>
+    <p><a href="../dashboard.php">← Volver al Dashboard</a></p>
+
+    <?php if ($error): ?><p style="color:red;"><?= htmlspecialchars($error) ?></p><?php endif; ?>
+    <?php if ($success): ?><p style="color:green;"><?= htmlspecialchars($success) ?></p><?php endif; ?>
+
+    <table border="1" cellpadding="6" cellspacing="0">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Usuario</th>
+                <th>Email</th>
+                <th>Rol principal</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($users as $u): ?>
+            <?php
+            $uid = (int)$u['id'];
+            $isActive = \PhpAuth\Models\User::isActiveValue($u['activo'] ?? false);
+            ?>
+            <tr>
+                <td><?= $uid ?></td>
+                <td><?= htmlspecialchars((string)$u['username']) ?></td>
+                <td><?= htmlspecialchars((string)$u['email']) ?></td>
+                <td>
+                    <form method="POST" action="users.php" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                        <input type="hidden" name="action" value="assign_role">
+                        <input type="hidden" name="user_id" value="<?= $uid ?>">
+                        <select name="role_id">
+                            <option value="">Sin rol</option>
+                            <?php foreach ($roles as $r): ?>
+                                <option value="<?= (int)$r['id'] ?>"
+                                    <?= ((int)($u['role_id'] ?? 0) === (int)$r['id']) ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars((string)$r['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit">Guardar</button>
+                    </form>
+                </td>
+                <td><?= $isActive ? 'Activo' : 'Inactivo' ?></td>
+                <td>
+                    <form method="POST" action="users.php" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                        <input type="hidden" name="action" value="toggle_active">
+                        <input type="hidden" name="user_id" value="<?= $uid ?>">
+                        <input type="hidden" name="activo" value="<?= $isActive ? '0' : '1' ?>">
+                        <button type="submit"><?= $isActive ? 'Desactivar' : 'Activar' ?></button>
+                    </form>
+                    <form method="POST" action="users.php" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
+                        <input type="hidden" name="action" value="revoke_sessions">
+                        <input type="hidden" name="user_id" value="<?= $uid ?>">
+                        <button type="submit">Revocar sesiones</button>
+                    </form>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</body>
+</html>

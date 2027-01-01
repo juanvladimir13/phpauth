@@ -36,12 +36,37 @@ class Role extends Model
         return Postgres::insert($this->TABLE_NAME, ['name' => $name]);
     }
 
+    public function updateRole(int $roleId, string $name): bool
+    {
+        return Postgres::update($this->TABLE_NAME, ['name' => $name], ['id' => $roleId]);
+    }
+
+    public function deleteRole(int $roleId): bool
+    {
+        return Postgres::delete($this->TABLE_NAME, ['id' => $roleId]);
+    }
+
+    public function listRoles(): array
+    {
+        return Postgres::fetchAll(
+            "SELECT * FROM {$this->TABLE_NAME} ORDER BY name"
+        );
+    }
+
     public function assignPermission(int $roleId, int $permissionId): bool
     {
         return Postgres::insert('phpauth.role_permissions', [
             'role_id' => $roleId,
             'permission_id' => $permissionId,
         ]) !== 0;
+    }
+
+    public function revokePermission(int $roleId, int $permissionId): bool
+    {
+        return Postgres::delete('phpauth.role_permissions', [
+            'role_id' => $roleId,
+            'permission_id' => $permissionId,
+        ]);
     }
 
     public function getPermissions(int $roleId): array

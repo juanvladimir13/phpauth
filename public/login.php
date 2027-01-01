@@ -5,6 +5,7 @@ require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
 use PhpAuth\Controllers\Guard;
+use PhpAuth\Controllers\RateLimiter;
 
 $manager = AuthRbac::getInstance();
 $isApi = Guard::isJsonRequest();
@@ -30,16 +31,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-    $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
+    $remember = isset($_POST['remember']) && $_POST['remember'] === '1';
+    $ip = RateLimiter::resolveClientIp();
 
     if ($username === '' || $password === '') {
         $error = 'Usuario y contraseña son obligatorios.';
         $statusCode = 400;
     } elseif ($manager->rateLimiter()->isLockedOut($ip) || $manager->rateLimiter()->isUserLockedOut($username)) {
+        $retryAfter = max(
+            $manager->rateLimiter()->remainingLockoutSeconds($ip),
+            $manager->rateLimiter()->remainingUserLockoutSeconds($username)
+        );
+        if ($retryAfter > 0 && !headers_sent()) {
+            header('Retry-After: ' . $retryAfter);
+        }
         $error = 'Demasiados intentos fallidos. Por favor, intenta más tarde.';
         $statusCode = 429;
     } else {
-        if ($manager->auth()->login($username, $password)) {
+        if ($manager->auth()->login($username, $password, $remember)) {
             $manager->rateLimiter()->recordAttempt($username, $ip, true);
             if ($isApi) {
                 http_response_code(200);
@@ -86,6 +95,7 @@ if ($isApi && $error !== '') {
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">
         <label>Usuario: <input type="text" name="username" required></label><br><br>
         <label>Contraseña: <input type="password" name="password" required></label><br><br>
+        <label><input type="checkbox" name="remember" value="1"> Recordarme</label><br><br>
         <button type="submit">Ingresar</button>
     </form>
     <p>¿No tienes cuenta? <a href="register.php">Regístrate</a></p>

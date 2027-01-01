@@ -47,10 +47,10 @@ class AuthManager
         return $this->userModel;
     }
 
-    public function seed(?string $yamlFilePath = null, bool $verbose = false): void
+    public function seed(?string $yamlFilePath = null, bool $verbose = false, bool $sync = false): void
     {
         $yamlFilePath = $yamlFilePath ?? dirname(__DIR__, 2) . '/auth/rbac.yml';
-        $this->logger->info('rbac.seed.started', ['file' => $yamlFilePath]);
+        $this->logger->info('rbac.seed.started', ['file' => $yamlFilePath, 'sync' => $sync]);
 
         if (!file_exists($yamlFilePath)) {
             $message = "El archivo YAML no existe: {$yamlFilePath}";
@@ -79,11 +79,12 @@ class AuthManager
         $users = is_array($config['users'] ?? null) ? $config['users'] : [];
 
         $permIds = $this->seedPermissions($permissions, $verbose);
-        $roleIds = $this->seedRolesAndAssignPermissions($roles, $permIds, $verbose);
+        $roleIds = $this->seedRolesAndAssignPermissions($roles, $permIds, $verbose, $sync);
         $this->seedUsers($users, $roleIds, $verbose);
 
         $this->logger->info('rbac.seed.completed', [
             'file' => $yamlFilePath,
+            'sync' => $sync,
             'permissions_count' => count($permIds),
             'roles_count' => count($roleIds),
         ]);
@@ -133,8 +134,12 @@ class AuthManager
      * @param array<string, int> $permIds
      * @return array<string, int>
      */
-    private function seedRolesAndAssignPermissions(array $rolesConfig, array $permIds, bool $verbose): array
-    {
+    private function seedRolesAndAssignPermissions(
+        array $rolesConfig,
+        array $permIds,
+        bool $verbose,
+        bool $sync = false
+    ): array {
         $this->log("--- 2. Creando roles ---\n", $verbose);
         $roleIds = [];
         foreach (array_keys($rolesConfig) as $roleName) {
@@ -167,6 +172,7 @@ class AuthManager
         foreach ($rolesConfig as $roleName => $perms) {
             $roleId = $roleIds[$roleName];
             $permList = is_array($perms) ? $perms : [];
+            $desiredPermNames = [];
 
             $currentPerms = $this->roleModel->getPermissions($roleId);
             $currentPermNames = array_column($currentPerms, 'name');
@@ -181,6 +187,8 @@ class AuthManager
                     $this->log("  [WARN] Permiso '{$label}' no encontrado, se omite\n", $verbose);
                     continue;
                 }
+
+                $desiredPermNames[] = $permName;
 
                 if (in_array($permName, $currentPermNames, true)) {
                     $this->log("  [SKIP] Rol '{$roleName}' ya tiene permiso '{$permName}'\n", $verbose);
@@ -198,6 +206,34 @@ class AuthManager
                             'permission' => $permName,
                         ]);
                         $this->log("  [ERROR] No se pudo asignar '{$permName}' al rol '{$roleName}'\n", $verbose);
+                    }
+                }
+            }
+
+            if ($sync) {
+                foreach ($currentPerms as $currentPerm) {
+                    $currentName = $currentPerm['name'] ?? null;
+                    $currentPermId = isset($currentPerm['id']) ? (int)$currentPerm['id'] : 0;
+                    if (
+                        !is_string($currentName)
+                        || $currentPermId <= 0
+                        || in_array($currentName, $desiredPermNames, true)
+                    ) {
+                        continue;
+                    }
+
+                    if ($this->roleModel->revokePermission($roleId, $currentPermId)) {
+                        $this->logger->info('rbac.role_permission.revoked', [
+                            'role' => $roleName,
+                            'permission' => $currentName,
+                        ]);
+                        $this->log("  [REVOCADO] Rol '{$roleName}' ← permiso '{$currentName}'\n", $verbose);
+                    } else {
+                        $this->logger->error('rbac.role_permission.revoke_failed', [
+                            'role' => $roleName,
+                            'permission' => $currentName,
+                        ]);
+                        $this->log("  [ERROR] No se pudo revocar '{$currentName}' del rol '{$roleName}'\n", $verbose);
                     }
                 }
             }
@@ -282,6 +318,25 @@ class AuthManager
                     'role' => $roleName,
                 ]);
                 $this->log("  [CREADO] Usuario '{$username}' → rol '{$roleName}' (id={$userId})\n", $verbose);
+
+                $extraRoles = is_array($cfg['roles'] ?? null) ? $cfg['roles'] : [];
+                foreach ($extraRoles as $extraRoleName) {
+                    if (!is_string($extraRoleName) || $extraRoleName === '' || $extraRoleName === $roleName) {
+                        continue;
+                    }
+                    $extraRoleId = $roleIds[$extraRoleName] ?? null;
+                    if ($extraRoleId === null) {
+                        $foundRole = $this->roleModel->findByName($extraRoleName);
+                        $extraRoleId = $foundRole ? (int)$foundRole['id'] : null;
+                    }
+                    if ($extraRoleId !== null && $this->userModel->addRole($userId, $extraRoleId)) {
+                        $this->logger->info('rbac.user.extra_role_assigned', [
+                            'user_id' => $userId,
+                            'username' => $username,
+                            'role' => $extraRoleName,
+                        ]);
+                    }
+                }
             } else {
                 $this->logger->error('rbac.user.failed', [
                     'username' => $username,

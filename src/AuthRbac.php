@@ -6,8 +6,10 @@ use PhpAuth\Controllers\Auth;
 use PhpAuth\Controllers\Csrf;
 use PhpAuth\Controllers\Guard;
 use PhpAuth\Controllers\RateLimiter;
+use PhpAuth\Controllers\RememberMe;
 use PhpAuth\Logging\FileLogger;
 use PhpAuth\Logging\LoggerInterface;
+use PhpAuth\Models\UserSession;
 use PhpAuth\Rbac\AuthManager;
 
 /**
@@ -34,6 +36,8 @@ class AuthRbac
     private array $rateLimiters = [];
     private ?AuthManager $rbacSeeder = null;
     private ?LoggerInterface $logger = null;
+    private ?UserSession $userSession = null;
+    private ?RememberMe $rememberMe = null;
 
     /**
      * Constructor privado — impide instanciación directa.
@@ -107,6 +111,31 @@ class AuthRbac
             $rateLimiter->setLogger($logger);
         }
         $this->rbacSeeder?->setLogger($logger);
+        $this->rememberMe?->setLogger($logger);
+    }
+
+    /**
+     * Modelo para gestión de sesiones activas en BD.
+     */
+    public function userSessions(): UserSession
+    {
+        if ($this->userSession === null) {
+            $this->userSession = new UserSession();
+        }
+
+        return $this->userSession;
+    }
+
+    /**
+     * Controlador de tokens "Recordarme" (selector + validator).
+     */
+    public function rememberMe(): RememberMe
+    {
+        if ($this->rememberMe === null) {
+            $this->rememberMe = new RememberMe(logger: $this->logger());
+        }
+
+        return $this->rememberMe;
     }
 
     /**
@@ -115,7 +144,11 @@ class AuthRbac
     public function auth(): Auth
     {
         if ($this->auth === null) {
-            $this->auth = new Auth(logger: $this->logger());
+            $this->auth = new Auth(
+                logger: $this->logger(),
+                userSession: $this->userSessions(),
+                rememberMe: $this->rememberMe()
+            );
         }
 
         return $this->auth;

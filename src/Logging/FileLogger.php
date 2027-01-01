@@ -52,12 +52,14 @@ class FileLogger extends AbstractLogger
     private string $minLevel;
     private int $minPriority;
     private string $format;
+    private int $retentionDays;
 
     public function __construct(
         ?string $directory = null,
         string $channel = 'phpauth',
         string $minLevel = LogLevel::INFO,
-        string $format = 'line'
+        string $format = 'line',
+        int $retentionDays = 0
     ) {
         $baseDir = dirname(__DIR__, 2);
         if ($directory === null || trim($directory) === '') {
@@ -83,6 +85,46 @@ class FileLogger extends AbstractLogger
             throw new \InvalidArgumentException("Formato de log inválido: {$format}");
         }
         $this->format = $normalizedFormat;
+        $this->retentionDays = max(0, $retentionDays);
+    }
+
+    public function getRetentionDays(): int
+    {
+        return $this->retentionDays;
+    }
+
+    public function pruneOldLogs(?int $retentionDays = null): int
+    {
+        $days = $retentionDays !== null ? max(0, $retentionDays) : $this->retentionDays;
+        if ($days <= 0 || !is_dir($this->directory)) {
+            return 0;
+        }
+
+        $pattern = $this->directory . '/' . $this->channel . '-*.log';
+        $files = glob($pattern);
+        if ($files === false) {
+            return 0;
+        }
+
+        $cutoffDate = gmdate('Y-m-d', time() - ($days * 86400));
+        $prefix = $this->channel . '-';
+        $deleted = 0;
+
+        foreach ($files as $file) {
+            $basename = basename($file);
+            if (!str_starts_with($basename, $prefix) || !str_ends_with($basename, '.log')) {
+                continue;
+            }
+            $datePart = substr($basename, strlen($prefix), -4);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $datePart) !== 1) {
+                continue;
+            }
+            if ($datePart < $cutoffDate && @unlink($file)) {
+                $deleted++;
+            }
+        }
+
+        return $deleted;
     }
 
     public function getDirectory(): string
@@ -131,7 +173,10 @@ class FileLogger extends AbstractLogger
             $format = 'line';
         }
 
-        return new self($path, $channel, $level, $format);
+        $retentionRaw = self::resolveEnv('LOG_RETENTION_DAYS', $envVars);
+        $retentionDays = (is_numeric($retentionRaw) && (int)$retentionRaw > 0) ? (int)$retentionRaw : 0;
+
+        return new self($path, $channel, $level, $format, $retentionDays);
     }
 
     /**

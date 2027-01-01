@@ -289,7 +289,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'new');
+        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
         $this->assertFalse($result);
     }
 
@@ -304,6 +304,17 @@ class AuthTest extends TestCase
         $this->assertFalse($this->auth->updatePassword(1, 'old', ''));
     }
 
+    public function testUpdatePasswordReturnsFalseWhenNewPasswordTooShort(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('find');
+        $userMock->expects($this->never())->method('updatePassword');
+
+        $this->auth = new Auth($userMock);
+
+        $this->assertFalse($this->auth->updatePassword(1, 'old', 'short'));
+    }
+
     public function testUpdatePasswordReturnsFalseWhenOldPasswordIncorrect(): void
     {
         $userMock = $this->createMock(User::class);
@@ -314,7 +325,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'wrong', 'new');
+        $result = $this->auth->updatePassword(1, 'wrong', 'newpassword1');
         $this->assertFalse($result);
     }
 
@@ -330,14 +341,14 @@ class AuthTest extends TestCase
             ->with(
                 $this->equalTo(1),
                 $this->callback(function (string $hash): bool {
-                    return password_verify('new', $hash);
+                    return password_verify('newpassword1', $hash);
                 })
             )
             ->willReturn(true);
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'new');
+        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
         $this->assertTrue($result);
     }
 
@@ -354,7 +365,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'new');
+        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
         $this->assertFalse($result);
     }
 
@@ -406,5 +417,60 @@ class AuthTest extends TestCase
         $this->assertStringNotContainsString($password, $encoded);
         $this->assertStringNotContainsString('wrong-pass', $encoded);
         $this->assertStringNotContainsString('new-secret-pass', $encoded);
+    }
+
+    public function testAdminUpdateUserAllowsRoleIdAndDeactivationRevokesSessions(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(4)
+            ->willReturn(['id' => 4, 'username' => 'luis', 'editable' => 't']);
+        $userMock->expects($this->once())
+            ->method('updateUser')
+            ->with(4, ['role_id' => 2, 'activo' => false])
+            ->willReturn(true);
+
+        $sessionMock = $this->createMock(\PhpAuth\Models\UserSession::class);
+        $sessionMock->expects($this->once())->method('revokeAllForUser')->with(4)->willReturn(2);
+
+        $rememberMock = $this->createMock(\PhpAuth\Controllers\RememberMe::class);
+        $rememberMock->expects($this->once())->method('forgetAllForUser')->with(4)->willReturn(1);
+
+        $auth = new Auth($userMock, new InMemoryLogger(), null, $sessionMock, $rememberMock);
+        $this->assertTrue($auth->adminUpdateUser(4, ['role_id' => 2, 'activo' => false]));
+    }
+
+    public function testLogoutAllDevicesRevokesSessionsAndRememberTokens(): void
+    {
+        $sessionMock = $this->createMock(\PhpAuth\Models\UserSession::class);
+        $sessionMock->expects($this->once())->method('revokeAllForUser')->with(3)->willReturn(1);
+
+        $rememberMock = $this->createMock(\PhpAuth\Controllers\RememberMe::class);
+        $rememberMock->expects($this->once())->method('forgetAllForUser')->with(3)->willReturn(1);
+
+        $auth = new Auth($this->createMock(User::class), new InMemoryLogger(), null, $sessionMock, $rememberMock);
+        $this->assertTrue($auth->logoutAllDevices(3));
+        $this->assertFalse($auth->logoutAllDevices(0));
+    }
+
+    public function testRefreshSessionUserUpdatesSession(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(8)
+            ->willReturn(['id' => 8, 'username' => 'sofia_new']);
+        $userMock->expects($this->once())
+            ->method('findByUsername')
+            ->with('sofia_new')
+            ->willReturn(['id' => 8, 'username' => 'sofia_new', 'role_name' => 'editor']);
+
+        $auth = new Auth($userMock);
+        $result = $auth->refreshSessionUser(8);
+
+        $this->assertNotNull($result);
+        $this->assertSame('sofia_new', $_SESSION['username']);
+        $this->assertSame('editor', $_SESSION['role']);
     }
 }

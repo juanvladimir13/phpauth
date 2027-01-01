@@ -15,6 +15,7 @@ $manager->guard()->requireLogin('/login.php');
 
 // Requerimos el permiso granular 'view_dashboard'
 $manager->guard()->requireCan('view_dashboard', '/forbidden.php', '/login.php');
+$manager->guard()->refreshSession();
 
 // Si la petición es API (Accept: application/json), devolvemos JSON
 if (Guard::isJsonRequest()) {
@@ -40,6 +41,17 @@ if (Guard::isJsonRequest()) {
     <p>Tu rol actual es: <strong><?= htmlspecialchars($_SESSION['role'] ?? 'Sin rol') ?></strong></p>
 
     <p>Tienes acceso a esta página protegida porque posees el permiso: <code>view_dashboard</code>.</p>
+
+    <nav>
+        <a href="profile.php">Mi Perfil</a>
+        <?php if ($manager->guard()->can('manage_users')): ?>
+            | <a href="admin/users.php">Gestionar Usuarios</a>
+        <?php endif; ?>
+        <?php if ($manager->guard()->can('manage_roles')): ?>
+            | <a href="admin/roles.php">Gestionar Roles</a>
+        <?php endif; ?>
+    </nav>
+    <br>
 
     <form method="POST" action="logout.php" style="display:inline;">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(AuthRbac::csrfToken()) ?>">

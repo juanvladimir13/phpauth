@@ -210,6 +210,29 @@ class FileLoggerTest extends TestCase
         }
     }
 
+    public function testPruneOldLogsDeletesExpiredFilesOnly(): void
+    {
+        mkdir($this->tempDir, 0750, true);
+        $oldDate = gmdate('Y-m-d', time() - (10 * 86400));
+        $recentDate = gmdate('Y-m-d', time() - 86400);
+
+        $oldFile = $this->tempDir . '/app-' . $oldDate . '.log';
+        $recentFile = $this->tempDir . '/app-' . $recentDate . '.log';
+        $otherFile = $this->tempDir . '/other-' . $oldDate . '.log';
+
+        file_put_contents($oldFile, "old\n");
+        file_put_contents($recentFile, "recent\n");
+        file_put_contents($otherFile, "other\n");
+
+        $logger = new FileLogger($this->tempDir, 'app', LogLevel::INFO, 'line', 7);
+        $deleted = $logger->pruneOldLogs();
+
+        $this->assertSame(1, $deleted);
+        $this->assertFileDoesNotExist($oldFile);
+        $this->assertFileExists($recentFile);
+        $this->assertFileExists($otherFile);
+    }
+
     private function removeDirectory(string $dir): void
     {
         if (!is_dir($dir)) {

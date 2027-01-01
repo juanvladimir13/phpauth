@@ -159,4 +159,38 @@ class RateLimiterTest extends TestCase
         $this->assertTrue($logger->hasRecord('debug', 'rate_limit.attempt_recorded'));
         $this->assertTrue($logger->hasRecord('error', 'rate_limit.attempt_record_failed'));
     }
+
+    public function testSupportsActionRetryAfterAndPurge(): void
+    {
+        $loginAttemptMock = $this->createMock(LoginAttempt::class);
+        $loginAttemptMock->expects($this->once())
+            ->method('record')
+            ->with('alice', '10.0.0.9', false, 'register')
+            ->willReturn(true);
+        $loginAttemptMock->expects($this->once())
+            ->method('getRetryAfterByIp')
+            ->with('10.0.0.9', 3, 900, 'register')
+            ->willReturn(42);
+        $loginAttemptMock->expects($this->once())
+            ->method('purgeOlderThan')
+            ->with(3600)
+            ->willReturn(12);
+
+        $rateLimiter = new RateLimiter(3, 900, $loginAttemptMock, new InMemoryLogger());
+
+        $this->assertTrue($rateLimiter->recordAttempt('alice', '10.0.0.9', false, 'register'));
+        $this->assertSame(42, $rateLimiter->remainingLockoutSeconds('10.0.0.9', 'register'));
+        $this->assertSame(12, $rateLimiter->purgeOldAttempts(3600));
+    }
+
+    public function testResolveClientIpRespectsTrustedProxies(): void
+    {
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.5, 10.0.0.1';
+
+        $this->assertSame('10.0.0.1', RateLimiter::resolveClientIp([]));
+        $this->assertSame('203.0.113.5', RateLimiter::resolveClientIp(['10.0.0.1']));
+
+        unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+    }
 }

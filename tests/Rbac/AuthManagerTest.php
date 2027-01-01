@@ -280,4 +280,35 @@ YAML;
         $manager = new AuthManager();
         $this->assertInstanceOf(User::class, $manager->getUserModel());
     }
+
+    public function testSeedWithSyncRevokesRemovedPermissions(): void
+    {
+        $tempFile = tempnam(sys_get_temp_dir(), 'rbac_sync_');
+        file_put_contents(
+            $tempFile,
+            "permissions:\n  - view_dashboard\nroles:\n  editor:\n    - view_dashboard\n"
+        );
+
+        $permMock = $this->createMock(Permission::class);
+        $permMock->expects($this->once())
+            ->method('findByName')
+            ->with('view_dashboard')
+            ->willReturn(['id' => 1, 'name' => 'view_dashboard']);
+
+        $roleMock = $this->createMock(Role::class);
+        $roleMock->expects($this->once())->method('findByName')->with('editor')->willReturn(['id' => 10]);
+        $roleMock->expects($this->once())->method('getPermissions')->with(10)->willReturn([
+            ['id' => 1, 'name' => 'view_dashboard'],
+            ['id' => 2, 'name' => 'delete_post'],
+        ]);
+        $roleMock->expects($this->once())->method('revokePermission')->with(10, 2)->willReturn(true);
+
+        $manager = new AuthManager($roleMock, $permMock, $this->createMock(User::class));
+
+        try {
+            $manager->seed($tempFile, verbose: false, sync: true);
+        } finally {
+            unlink($tempFile);
+        }
+    }
 }

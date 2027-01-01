@@ -95,4 +95,30 @@ class CsrfTest extends TestCase
         $this->assertStringNotContainsString($token, $encoded);
         $this->assertStringNotContainsString('wrong-secret-token', $encoded);
     }
+
+    public function testMultiTabPoolAllowsIndependentTokenVerification(): void
+    {
+        $tab1 = Csrf::generateToken(false);
+        $tab2 = Csrf::generateToken(false);
+
+        $this->assertNotSame($tab1, $tab2);
+        $this->assertTrue(Csrf::verifyToken($tab1));
+        $this->assertFalse(Csrf::verifyToken($tab1));
+        $this->assertTrue(Csrf::verifyToken($tab2));
+    }
+
+    public function testPoolCapsMaxTokensAndPrunesExpired(): void
+    {
+        $tokens = [];
+        for ($i = 0; $i < Csrf::MAX_TOKENS + 3; $i++) {
+            $tokens[] = Csrf::generateToken(false);
+        }
+
+        $this->assertCount(Csrf::MAX_TOKENS, $_SESSION['csrf_tokens']);
+        $this->assertFalse(Csrf::verifyToken($tokens[0]));
+        $this->assertTrue(Csrf::verifyToken($tokens[array_key_last($tokens)]));
+
+        $_SESSION['csrf_tokens']['expired-token'] = time() - (Csrf::DEFAULT_TTL + 10);
+        $this->assertFalse(Csrf::verifyToken('expired-token'));
+    }
 }

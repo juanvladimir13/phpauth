@@ -68,6 +68,54 @@
         return;
     }
 
+    // Auto-login mediante cookie "Recordarme" si no hay sesión activa
+    if (
+        session_status() === PHP_SESSION_ACTIVE
+        && !isset($_SESSION['user_id'])
+        && isset($_COOKIE[\PhpAuth\Controllers\RememberMe::COOKIE_NAME])
+        && class_exists(\PhpAuth\AuthRbac::class)
+        && \PGDatabase\Postgres::isConnected()
+    ) {
+        $manager = \PhpAuth\AuthRbac::getInstance();
+        $rememberedUser = $manager->rememberMe()->consume();
+        if ($rememberedUser !== null) {
+            session_regenerate_id(true);
+            $userId = (int)($rememberedUser['id'] ?? 0);
+            $_SESSION['user_id'] = $userId;
+            $_SESSION['username'] = (string)($rememberedUser['username'] ?? '');
+            $withRole = $manager->rbac()->getUserModel()->findByUsername($_SESSION['username']);
+            $_SESSION['role'] = $withRole['role_name'] ?? null;
+            $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null;
+            $userAgent = is_string($_SERVER['HTTP_USER_AGENT'] ?? null) ? $_SERVER['HTTP_USER_AGENT'] : null;
+            if (session_id() !== '') {
+                $manager->userSessions()->create($userId, hash('sha256', session_id()), $ip, $userAgent);
+            }
+        }
+    }
+
+    // Verificar si la sesión actual fue revocada en BD
+    if (
+        session_status() === PHP_SESSION_ACTIVE
+        && isset($_SESSION['user_id'])
+        && session_id() !== ''
+        && class_exists(\PhpAuth\AuthRbac::class)
+        && \PGDatabase\Postgres::isConnected()
+    ) {
+        $manager = \PhpAuth\AuthRbac::getInstance();
+        $tokenHash = hash('sha256', session_id());
+        $activeSession = $manager->userSessions()->findActiveByTokenHash($tokenHash);
+        if ($activeSession === null) {
+            $manager->logger()->info('session.revoked', [
+                'user_id' => $_SESSION['user_id'] ?? null,
+            ]);
+            session_unset();
+            session_destroy();
+            session_start();
+        } else {
+            $manager->userSessions()->touch($tokenHash);
+        }
+    }
+
     $_SESSION['last_activity'] = time();
 
     // Session fixation mitigation: regenerar ID

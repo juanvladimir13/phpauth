@@ -17,7 +17,7 @@
         "php": ">=8.4",
         "ext-pgsql": "*",
         "ext-yaml": "*",
-        "juanvladimir13/postgres-database": "^0.1.7"
+        "juanvladimir13/postgres-database": "^0.2.0"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",

@@ -35,4 +35,21 @@ class Permission extends Model
     {
         return Postgres::insert($this->TABLE_NAME, ['name' => $name]);
     }
+
+    public function updatePermission(int $permissionId, string $name): bool
+    {
+        return Postgres::update($this->TABLE_NAME, ['name' => $name], ['id' => $permissionId]);
+    }
+
+    public function deletePermission(int $permissionId): bool
+    {
+        return Postgres::delete($this->TABLE_NAME, ['id' => $permissionId]);
+    }
+
+    public function listPermissions(): array
+    {
+        return Postgres::fetchAll(
+            "SELECT * FROM {$this->TABLE_NAME} ORDER BY name"
+        );
+    }
 }

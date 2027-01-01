@@ -5,6 +5,7 @@ require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
 use PhpAuth\Controllers\Guard;
+use PhpAuth\Controllers\RateLimiter;
 
 $manager = AuthRbac::getInstance();
 $isApi = Guard::isJsonRequest();
@@ -32,10 +33,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
     $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-    $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
-    $attemptKey = 'register:' . $username;
+    $ip = RateLimiter::resolveClientIp();
+    $passwordErrors = $manager->auth()->getPasswordPolicy()->validate($password);
 
-    if ($manager->rateLimiter()->isLockedOut($ip)) {
+    if ($manager->rateLimiter()->isLockedOut($ip, 'register')) {
+        $retryAfter = $manager->rateLimiter()->remainingLockoutSeconds($ip, 'register');
+        if ($retryAfter > 0 && !headers_sent()) {
+            header('Retry-After: ' . $retryAfter);
+        }
         $error = 'Demasiados intentos. Por favor, intenta más tarde.';
         $statusCode = 429;
     } elseif ($username === '' || mb_strlen($username) > 50) {
@@ -44,8 +49,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'El formato de email no es válido.';
         $statusCode = 400;
-    } elseif (strlen($password) < 8) {
-        $error = 'La contraseña debe tener al menos 8 caracteres.';
+    } elseif ($passwordErrors !== []) {
+        $error = implode(' ', $passwordErrors);
         $statusCode = 400;
     } else {
         $clienteRole = $manager->rbac()->getRoleModel()->findByName('cliente');
@@ -59,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $error = 'Ocurrió un error al registrar el usuario.';
             $statusCode = 400;
-            $manager->rateLimiter()->recordAttempt($attemptKey, $ip, false);
+            $manager->rateLimiter()->recordAttempt($username, $ip, false, 'register');
         }
     }
 }

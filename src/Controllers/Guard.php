@@ -32,6 +32,103 @@ class Guard
         $this->logger = $logger;
     }
 
+    public function check(): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        return $userId > 0 && $this->user->isActive($userId);
+    }
+
+    public function hasRole(string $role): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        return $userId > 0 && $this->user->hasRole($userId, $role);
+    }
+
+    /**
+     * @param array<int, string> $roles
+     */
+    public function hasAnyRole(array $roles): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        if ($userId <= 0 || $roles === []) {
+            return false;
+        }
+
+        foreach ($roles as $role) {
+            if ($this->user->hasRole($userId, $role)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function can(string $permission): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        return $userId > 0 && $this->user->hasPermission($userId, $permission);
+    }
+
+    /**
+     * @param array<int, string> $permissions
+     */
+    public function canAny(array $permissions): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        if ($userId <= 0 || $permissions === []) {
+            return false;
+        }
+
+        foreach ($permissions as $permission) {
+            if ($this->user->hasPermission($userId, $permission)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<int, string> $permissions
+     */
+    public function canAll(array $permissions): bool
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        if ($userId <= 0 || $permissions === []) {
+            return false;
+        }
+
+        foreach ($permissions as $permission) {
+            if (!$this->user->hasPermission($userId, $permission)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function refreshSession(): void
+    {
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        $row = $this->user->find($userId);
+        if (empty($row)) {
+            return;
+        }
+
+        $username = is_string($row['username'] ?? null) ? $row['username'] : null;
+        if ($username !== null) {
+            $_SESSION['username'] = $username;
+            $withRole = $this->user->findByUsername($username);
+            if ($withRole !== null) {
+                $_SESSION['role'] = $withRole['role_name'] ?? null;
+            }
+        }
+    }
+
     public function requireLogin(string $redirectUrl = '/login.php'): void
     {
         $this->checkLogin($redirectUrl);
@@ -51,6 +148,30 @@ class Guard
         }
     }
 
+    /**
+     * @param array<int, string> $roles
+     */
+    public function requireAnyRole(
+        array $roles,
+        string $redirectUrl = '/forbidden.php',
+        ?string $loginRedirectUrl = null
+    ): void {
+        if (!$this->checkLogin($loginRedirectUrl ?? '/login.php')) {
+            return;
+        }
+
+        if (!$this->hasAnyRole($roles)) {
+            $this->deny(
+                403,
+                $redirectUrl,
+                '/login.php',
+                'Acceso denegado. Rol insuficiente.',
+                'any_role',
+                implode('|', $roles)
+            );
+        }
+    }
+
     public function requireCan(
         string $permission,
         string $redirectUrl = '/login.php',
@@ -62,6 +183,54 @@ class Guard
 
         if (!$this->user->hasPermission((int)($_SESSION['user_id'] ?? 0), $permission)) {
             $this->deny(403, $redirectUrl, '/login.php', 'Acceso denegado. Falta permiso.', 'permission', $permission);
+        }
+    }
+
+    /**
+     * @param array<int, string> $permissions
+     */
+    public function requireAnyPermission(
+        array $permissions,
+        string $redirectUrl = '/forbidden.php',
+        ?string $loginRedirectUrl = null
+    ): void {
+        if (!$this->checkLogin($loginRedirectUrl ?? '/login.php')) {
+            return;
+        }
+
+        if (!$this->canAny($permissions)) {
+            $this->deny(
+                403,
+                $redirectUrl,
+                '/login.php',
+                'Acceso denegado. Falta permiso.',
+                'any_permission',
+                implode('|', $permissions)
+            );
+        }
+    }
+
+    /**
+     * @param array<int, string> $permissions
+     */
+    public function requireAllPermissions(
+        array $permissions,
+        string $redirectUrl = '/forbidden.php',
+        ?string $loginRedirectUrl = null
+    ): void {
+        if (!$this->checkLogin($loginRedirectUrl ?? '/login.php')) {
+            return;
+        }
+
+        if (!$this->canAll($permissions)) {
+            $this->deny(
+                403,
+                $redirectUrl,
+                '/login.php',
+                'Acceso denegado. Faltan permisos.',
+                'all_permissions',
+                implode('&', $permissions)
+            );
         }
     }
 

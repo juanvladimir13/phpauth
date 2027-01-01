@@ -14,8 +14,9 @@ use PhpAuth\Models\User;
 echo "=== RBAC YAML Demo: Roles y Permisos Granulares ===\n\n";
 
 try {
+    $sync = in_array('--sync', array_slice($argv, 1), true);
     $manager = AuthRbac::getInstance();
-    $manager->rbac()->seed(verbose: true);
+    $manager->rbac()->seed(verbose: true, sync: $sync);
 
     echo "--- 5. Matriz de permisos por usuario ---\n\n";
 

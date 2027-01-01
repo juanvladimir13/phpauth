@@ -246,4 +246,56 @@ class GuardTest extends TestCase
         $this->assertTrue($logger->hasRecord('warning', 'guard.open_redirect_blocked'));
         $this->assertTrue($logger->hasRecord('warning', 'guard.access_denied'));
     }
+
+    public function testNonBlockingBooleanHelpers(): void
+    {
+        $_SESSION['user_id'] = 5;
+
+        $userMock = $this->createMock(User::class);
+        $userMock->method('isActive')->with(5)->willReturn(true);
+        $userMock->method('hasRole')->willReturnMap([
+            [5, 'admin', false],
+            [5, 'editor', true],
+        ]);
+        $userMock->method('hasPermission')->willReturnMap([
+            [5, 'edit_post', true],
+            [5, 'delete_post', false],
+        ]);
+
+        $guard = $this->makeGuard($userMock);
+
+        $this->assertTrue($guard->check());
+        $this->assertFalse($guard->hasRole('admin'));
+        $this->assertTrue($guard->hasAnyRole(['admin', 'editor']));
+        $this->assertTrue($guard->can('edit_post'));
+        $this->assertTrue($guard->canAny(['delete_post', 'edit_post']));
+        $this->assertFalse($guard->canAll(['edit_post', 'delete_post']));
+    }
+
+    public function testRequireAnyRoleAndPermissionsMiddleware(): void
+    {
+        $_SESSION['user_id'] = 5;
+        $_SERVER['HTTP_ACCEPT'] = 'application/json';
+
+        $userMock = $this->createMock(User::class);
+        $userMock->method('isActive')->with(5)->willReturn(true);
+        $userMock->method('hasRole')->willReturn(false);
+        $userMock->method('hasPermission')->willReturnMap([
+            [5, 'edit_post', true],
+            [5, 'delete_post', false],
+        ]);
+
+        $guard = $this->makeGuard($userMock);
+
+        $guard->requireAnyRole(['admin', 'superadmin']);
+        $this->assertSame(403, $this->captured['status'] ?? null);
+
+        $this->captured = null;
+        $guard->requireAnyPermission(['delete_post', 'edit_post']);
+        $this->assertNull($this->captured);
+
+        $guard->requireAllPermissions(['edit_post', 'delete_post']);
+        $this->assertNotNull($this->captured);
+        $this->assertSame(403, $this->captured['status']);
+    }
 }
