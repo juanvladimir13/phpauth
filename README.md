@@ -42,6 +42,17 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
   - `/admin/roles.php` (`manage_roles`: crear/renombrar/eliminar roles, crear permisos, asignar/revocar permisos)
 - Endpoints JSON si se envía la cabecera `Accept: application/json`.
 
+## Documentación
+
+El manual completo para desarrolladores está disponible en **[docs/README.md](docs/README.md)**:
+
+1. [Instalación y Configuración](docs/01-instalacion-y-configuracion.md)
+2. [Autenticación, Sesiones y Contraseñas](docs/02-autenticacion-sesiones-y-contrasenas.md)
+3. [Autorización y RBAC Extendido](docs/03-autorizacion-rbac.md)
+4. [Guard, CSRF y Rate Limiting](docs/04-guard-csrf-rate-limiting.md)
+5. [Logging y Operación](docs/05-logging-y-operacion.md)
+6. [Endpoints Públicos y Pruebas](docs/06-endpoints-y-pruebas.md)
+
 ## Instalación
 
 1. **Base de Datos**
