@@ -16,6 +16,27 @@ Manual completo de integración, configuración y operación para **PHPAuth** (P
    `FileLogger`, redacción de secretos, retención de logs, catálogo de eventos, nota sobre `ext-psr` y scripts CLI / cron.
 6. **[Endpoints Públicos y Pruebas](06-endpoints-y-pruebas.md)**  
    Referencia HTML/JSON de `public/`, pruebas unitarias e integración contra PostgreSQL, análisis estático y resolución de problemas.
+7. **[Seguridad OWASP, Cabeceras HTTP y Despliegue](07-seguridad-owasp-y-headers.md)**  
+   `SecurityHeaders`, matriz de cumplimiento OWASP Top 10:2021, configuración de proxy inverso (Nginx) y checklist de producción.
+
+## Flujo de arquitectura
+
+```mermaid
+flowchart LR
+    Client["Cliente (HTML / JSON)"] --> Session["auth/session.php"]
+    Session --> Headers["SecurityHeaders::apply()"]
+    Session --> Remember["RememberMe::consume()"]
+    Session --> Route["public/*.php"]
+    Route --> Csrf["Csrf::verifyToken()"]
+    Route --> Rate["RateLimiter (IP + user + action)"]
+    Route --> Guard["Guard (requireLogin / requireCan)"]
+    Route --> Auth["Auth (Argon2id + PasswordPolicy)"]
+    Auth --> DB[("PostgreSQL (phpauth.*)")]
+    Guard --> DB
+    Rate --> DB
+    Remember --> DB
+    Auth --> Log["FileLogger (logs/*.log)"]
+```
 
 ## Requisitos mínimos
 

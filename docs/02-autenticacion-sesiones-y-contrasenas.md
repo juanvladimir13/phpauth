@@ -11,13 +11,13 @@ use PhpAuth\AuthRbac;
 
 $manager = AuthRbac::getInstance();
 
-$auth         = $manager->auth();         // PhpAuth\Controllers\Auth
-$guard        = $manager->guard();        // PhpAuth\Controllers\Guard
-$rateLimiter  = $manager->rateLimiter();  // PhpAuth\Controllers\RateLimiter
-$userSessions = $manager->userSessions(); // PhpAuth\Models\UserSession
-$rememberMe   = $manager->rememberMe();   // PhpAuth\Controllers\RememberMe
-$rbac         = $manager->rbac();         // PhpAuth\Rbac\AuthManager
-$logger       = $manager->logger();       // PhpAuth\Logging\LoggerInterface
+$auth          = $manager->auth();         // PhpAuth\Controllers\Auth
+$guard         = $manager->guard();        // PhpAuth\Controllers\Guard
+$rateLimiter   = $manager->rateLimiter();  // PhpAuth\Controllers\RateLimiter
+$userSessions  = $manager->userSessions(); // PhpAuth\Models\UserSession
+$rememberMe    = $manager->rememberMe();   // PhpAuth\Controllers\RememberMe
+$rbac          = $manager->rbac();         // PhpAuth\Rbac\AuthManager
+$logger        = $manager->logger();       // PhpAuth\Logging\LoggerInterface
 ```
 
 Atajos CSRF:
@@ -37,7 +37,7 @@ if ($clienteRole !== null) {
     $ok = $manager->auth()->register(
         username: 'maria',
         email: 'maria@example.com',
-        password: 'PasswordSeguro123',
+        password: 'Str0ng!Pass2026',
         roleId: (int)$clienteRole['id']
     );
 }
@@ -64,10 +64,11 @@ $manager->auth()->logoutAllDevices($userId);
 ```
 
 Detalles de seguridad en `login()`:
+- Rechaza contraseñas mayores a `1024` bytes antes de ejecutar Argon2id (mitigación de CPU DoS, `reason => 'password_too_long'`).
 - Usa un hash dummy Argon2id cuando el usuario no existe para mitigar ataques de tiempo.
 - Verifica `activo` con `User::isActiveValue()`.
 - Si `User::passwordNeedsRehash($storedHash)` es `true`, actualiza el hash automáticamente y registra `auth.password.rehashed`.
-- Regenera el `session_id` y reinicia el pool CSRF (`Csrf::reset()`).
+- Regenera el `session_id`, inicializa `$_SESSION['session_created_at']` y `$_SESSION['last_regeneration']`, y reinicia el pool CSRF (`Csrf::reset()`).
 - Actualiza `last_access_at`.
 - Registra la sesión en `phpauth.user_sessions` (almacenando únicamente SHA-256 del `session_id`).
 - Si `$remember === true`, emite cookie `phpauth_remember`.
@@ -81,7 +82,7 @@ Detalles de seguridad en `login()`:
       'celular' => '70001234',
   ]);
   ```
-- **Administración** (`adminUpdateUser`): además permite `activo`, `editable` y `role_id`. Si `activo` pasa a `false`, revoca todas las sesiones y tokens Remember Me del usuario.
+- **Administración** (`adminUpdateUser`): además permite `activo`, `editable` y `role_id`, y **no** queda bloqueado por `editable = false` (consistente con `setUserActive()`). Si `activo` pasa a `false`, revoca todas las sesiones y tokens Remember Me del usuario.
   ```php
   $manager->auth()->adminUpdateUser($targetUserId, [
       'role_id' => $newRoleId,
@@ -101,11 +102,15 @@ $ok = $manager->auth()->updatePassword($userId, $oldPassword, $newPassword);
 
 `updatePassword()`:
 1. Valida `$newPassword` contra `PasswordPolicy`.
-2. Obtiene el hash con `User::findByIdWithPassword($userId)`.
-3. Verifica `$oldPassword` con `password_verify()`.
-4. Guarda el nuevo hash Argon2id.
-5. Si el usuario es la sesión activa: regenera el `session_id`, actualiza `$_SESSION['last_regeneration']`, rota la sesión en BD (solo si el ID cambió) y revoca **todas las demás** sesiones activas.
-6. Elimina los tokens Remember Me del usuario (solo borra la cookie del navegador actual si coincide con `$_SESSION['user_id']`).
+2. Rechaza si `$newPassword === $oldPassword` (`reason => 'same_password'`).
+3. Obtiene el hash con `User::findByIdWithPassword($userId)`.
+4. Rechaza si el usuario está inactivo (`activo = false`, `reason => 'user_inactive'`).
+5. Verifica `$oldPassword` con `password_verify()`.
+6. Guarda el nuevo hash Argon2id.
+7. Si el usuario es la sesión activa: regenera el `session_id`, actualiza `$_SESSION['last_regeneration']`, rota la sesión en BD con `rotateTokenHash()` (con fallback a `create()` si no existía fila previa) y revoca **todas las demás** sesiones activas.
+8. Elimina los tokens Remember Me del usuario (solo borra la cookie del navegador actual si coincide con `$_SESSION['user_id']`).
+
+> `refreshSessionUser(int $userId)` recarga `$_SESSION['username']` y `$_SESSION['role']` desde BD y **elimina `password_hash`** del arreglo devuelto.
 
 ## Política de contraseñas (`PasswordPolicy`)
 
@@ -113,18 +118,20 @@ $ok = $manager->auth()->updatePassword($userId, $oldPassword, $newPassword);
 use PhpAuth\Controllers\PasswordPolicy;
 
 $policy = new PasswordPolicy(
-    minLength: 10,
+    minLength: 12,
     maxLength: 128,
     requireUppercase: true,
     requireLowercase: true,
     requireDigit: true,
-    requireSymbol: false,
+    requireSymbol: true,
+    rejectCommonPasswords: true,
 );
 
-$errors = $policy->validate('abc'); // array<int, string>
-$valid  = $policy->isValid('Abcdefgh12'); // bool
+$errors   = $policy->validate('abc');             // array<int, string>
+$valid    = $policy->isValid('Str0ng!Pass2026');  // bool
+$isCommon = PasswordPolicy::isCommonPassword('password123'); // true
 
-// O cargada desde variables de entorno / .env:
+// O cargada desde variables de entorno / .env (defaults estrictos):
 $envPolicy = PasswordPolicy::fromEnvironment();
 $manager->auth()->setPasswordPolicy($envPolicy);
 ```
@@ -146,8 +153,8 @@ $sessions->purgeExpired(2592000); // 30 días
 
 Tokens persistentes con formato `selector:validator` (ambos hexadecimales generados con `random_bytes()`). En BD solo se almacena `selector` y `hash('sha256', $validator)`.
 
-- `issue(int $userId): ?string` — crea token y establece cookie `httponly`, `samesite=Lax`, `secure` bajo HTTPS.
-- `consume(?string $cookieValue = null): ?array` — valida con `hash_equals()`, rota el token (un solo uso) y retorna el usuario activo o `null`.
+- `issue(int $userId): ?string` — crea token y establece cookie `httponly`, `samesite=Lax`, `secure` vía `SecurityHeaders::isHttps()`.
+- `consume(?string $cookieValue = null): ?array` — valida con `hash_equals()`, rota el token (un solo uso) y retorna el usuario activo o `null`. Si el `selector` existe pero el `validator` no coincide, **revoca todos los tokens del usuario** (`deleteAllForUser()`) y registra un log nivel `alert` (`remember_me.token_theft_suspected`).
 - `forget(?string $cookieValue = null): void` — elimina el selector y limpia cookie/`$_COOKIE`.
 - `forgetAllForUser(int $userId, bool $clearCurrentCookie = false): int` — elimina todos los tokens del usuario; solo limpia la cookie del navegador actual si `$clearCurrentCookie === true` o si el usuario afectado es `$_SESSION['user_id']`.
 - `purgeExpired(): int` — elimina tokens vencidos.

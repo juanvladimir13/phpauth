@@ -84,14 +84,16 @@ cp .env.example .env
 | `DB_STRICT_ENV` | `false` (opcional) | Exige variables `DB_*` obligatorias |
 | `DB_SECURITY_ENVIRONMENT` | `false` (opcional) | Si es `true`, lee `DB_*` desde variables del sistema en vez de `.env` |
 | `SESSION_TIMEOUT` | `3600` | Inactividad máxima de sesión (en segundos) |
+| `SESSION_ABSOLUTE_TIMEOUT` | `86400` | Duración absoluta máxima de sesión (24 h, OWASP ASVS V3.3.2) |
 | `REMEMBER_ME_TTL` | `2592000` | Vigencia de cookie Remember Me (30 días) |
-| `TRUSTED_PROXIES` | vacío | IPs de proxies confiables separadas por comas para leer `X-Forwarded-For` |
-| `PASSWORD_MIN_LENGTH` | `8` | Longitud mínima de contraseña |
+| `TRUSTED_PROXIES` | vacío | IPs de proxies confiables separadas por comas para leer `X-Forwarded-For` y `X-Forwarded-Proto` |
+| `PASSWORD_MIN_LENGTH` | `12` | Longitud mínima de contraseña |
 | `PASSWORD_MAX_LENGTH` | `128` | Longitud máxima de contraseña (mitigación DoS para Argon2id) |
-| `PASSWORD_REQUIRE_UPPER` | `false` | Exige al menos una mayúscula |
-| `PASSWORD_REQUIRE_LOWER` | `false` | Exige al menos una minúscula |
-| `PASSWORD_REQUIRE_DIGIT` | `false` | Exige al menos un dígito |
-| `PASSWORD_REQUIRE_SYMBOL` | `false` | Exige al menos un símbolo |
+| `PASSWORD_REQUIRE_UPPER` | `true` | Exige al menos una mayúscula |
+| `PASSWORD_REQUIRE_LOWER` | `true` | Exige al menos una minúscula |
+| `PASSWORD_REQUIRE_DIGIT` | `true` | Exige al menos un dígito |
+| `PASSWORD_REQUIRE_SYMBOL` | `true` | Exige al menos un símbolo |
+| `PASSWORD_REJECT_COMMON` | `true` | Rechaza contraseñas comunes o fáciles de adivinar |
 | `LOG_ENABLED` | `true` | `false`, `0`, `off` o `no` desactivan logging (`NullLogger`) |
 | `LOG_PATH` | `logs` | Directorio de archivos diarios (relativo a raíz o absoluto) |
 | `LOG_CHANNEL` | `phpauth` | Nombre de canal y prefijo del archivo |
@@ -116,9 +118,11 @@ $manager = AuthRbac::getInstance();
 
 `auth/session.php` realiza automáticamente:
 
-1. Carga `SESSION_TIMEOUT` desde el entorno o `.env` (por defecto `3600` s).
-2. Configura cookies con `httponly: true`, `samesite: 'Lax'`, `use_only_cookies: 1`, `use_strict_mode: 1` y `secure: true` bajo HTTPS.
-3. Expira la sesión por inactividad y registra `session.expired`.
-4. Si no hay sesión activa pero existe cookie `phpauth_remember`, ejecuta auto-login mediante `RememberMe::consume()`, regenera `session_id`, registra la sesión en `phpauth.user_sessions` y asigna `$_SESSION['last_regeneration'] = time()`.
-5. Si existe `$_SESSION['user_id']`, comprueba en BD que la sesión no esté revocada y actualiza `last_activity_at` con `touch()`.
-6. Regenera el `session_id` al inicio y cada 300 segundos (5 min), rotando también el `token_hash` en `phpauth.user_sessions` para no expulsar sesiones activas.
+1. Carga `SESSION_TIMEOUT` (`3600` s) y `SESSION_ABSOLUTE_TIMEOUT` (`86400` s) desde el entorno o `.env`.
+2. En peticiones web (`PHP_SAPI !== 'cli'`), aplica las cabeceras HTTP de seguridad mediante `SecurityHeaders::apply(noStore: true)`.
+3. Configura cookies con `httponly: true`, `samesite: 'Lax'`, `use_only_cookies: 1`, `use_strict_mode: 1` y `secure` determinado por `SecurityHeaders::isHttps()` (proxy-aware vía `TRUSTED_PROXIES` + `X-Forwarded-Proto`).
+4. Resuelve la IP del cliente con `RateLimiter::resolveClientIp()`.
+5. Expira la sesión por **tiempo absoluto** (`session_created_at`) o por **inactividad** (`last_activity`) y registra `session.expired` con `reason`.
+6. Si no hay sesión activa pero existe cookie `phpauth_remember`, ejecuta auto-login mediante `RememberMe::consume()`, regenera `session_id`, reinicia el pool CSRF (`Csrf::reset()`), registra la sesión en `phpauth.user_sessions` y actualiza `session_created_at`/`last_regeneration`.
+7. Si existe `$_SESSION['user_id']`, comprueba en BD que la sesión no esté revocada (si fue revocada, también limpia la cookie `phpauth_remember` con `rememberMe()->forget()`) y actualiza `last_activity_at` con `touch()`.
+8. Regenera el `session_id` al inicio y cada 300 segundos (5 min), rotando también el `token_hash` en `phpauth.user_sessions` para no expulsar sesiones activas.

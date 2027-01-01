@@ -64,6 +64,7 @@ $guard = new Guard(
 - `DEFAULT_TTL = 7200` (2 horas).
 - Validación en tiempo constante con `hash_equals()`.
 - Migración automática desde `$_SESSION['csrf_token']` únicamente cuando `csrf_tokens` aún no existe en sesión.
+- Registro de IP del cliente en logs usando `RateLimiter::resolveClientIp()`.
 
 ```php
 use PhpAuth\AuthRbac;
@@ -121,13 +122,27 @@ if ($limiter->isLockedOut($ip, 'register')) {
 
 $limiter->recordAttempt($username, $ip, false, action: 'register');
 
+// Cambio de contraseña (usado en public/profile.php)
+$rateKey = 'user:' . $userId;
+if ($limiter->isLockedOut($ip, 'change_password')
+    || $limiter->isUserLockedOut($rateKey, 'change_password')
+) {
+    $retryAfter = max(
+        $limiter->remainingLockoutSeconds($ip, 'change_password'),
+        $limiter->remainingUserLockoutSeconds($rateKey, 'change_password')
+    );
+    header('Retry-After: ' . $retryAfter);
+    http_response_code(429);
+    exit;
+}
+
 // Limpieza manual de intentos antiguos (default: 30 días)
 $deleted = $limiter->purgeOldAttempts(30 * 86400);
 ```
 
 ### Proxies confiables (`TRUSTED_PROXIES`)
 
-`RateLimiter::resolveClientIp()` solo confía en `HTTP_X_FORWARDED_FOR` cuando `$_SERVER['REMOTE_ADDR']` coincide exactamente con una IP declarada en `TRUSTED_PROXIES`:
+`RateLimiter::resolveClientIp()` solo confía en `HTTP_X_FORWARDED_FOR` cuando `$_SERVER['REMOTE_ADDR']` coincide exactamente con una IP declarada en `TRUSTED_PROXIES`. Recorre `X-Forwarded-For` de **derecha a izquierda** y devuelve la primera IP válida que no esté en `TRUSTED_PROXIES`, evitando spoofing de la IP más a la izquierda:
 
 ```dotenv
 TRUSTED_PROXIES=127.0.0.1,10.0.0.1

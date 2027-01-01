@@ -19,7 +19,9 @@ Esto evita errores fatales de incompatibilidad de firma cuando **`ext-psr 1.2.0`
 Escribe archivos diarios en `{LOG_PATH}/{LOG_CHANNEL}-{YYYY-MM-DD}.log`:
 
 - Formatos: `line` o `json` (NDJSON).
-- Enmascarado recursivo automático de claves sensibles (`password`, `password_hash`, `secret`, `token`, `csrf_token`, `authorization`, `cookie`, `api_key`, etc.) con `[REDACTED]`.
+- Enmascarado recursivo automático de claves sensibles (`password`, `password_hash`, `secret`, `token`, `csrf_token`, `authorization`, `cookie`, `api_key`, `session_id`, `validator`, `selector`, `remember`, etc.) con `[REDACTED]`.
+- Permisos restrictivos `0640` en archivos de log recién creados (directorio `0750`).
+- Fallback a `error_log()` si falla `mkdir()` o `file_put_contents()`, evitando pérdida silenciosa de auditoría.
 - Formateo seguro de excepciones `\Throwable`.
 - Sanitización de saltos de línea (`\r`, `\n`) para prevenir *log injection*.
 - Retención configurable vía `LOG_RETENTION_DAYS` y `pruneOldLogs()`.
@@ -48,8 +50,9 @@ $deletedFiles = $logger->pruneOldLogs();
 | `guard.*` | `guard.access_denied`, `guard.open_redirect_blocked` |
 | `csrf.*` | `csrf.verified`, `csrf.verification_failed` |
 | `rate_limit.*` | `rate_limit.ip_locked`, `rate_limit.user_locked`, `rate_limit.attempt_recorded`, `rate_limit.attempt_record_failed`, `rate_limit.attempts_purged` |
-| `remember_me.*` | `remember_me.issued`, `remember_me.authenticated`, `remember_me.invalid_selector`, `remember_me.token_mismatch`, `remember_me.issue_failed` |
-| `rbac.*` | `rbac.seed.started`, `rbac.seed.completed`, `rbac.seed.error`, `rbac.permission.created`, `rbac.role.created`, `rbac.role_permission.assigned`, `rbac.role_permission.revoked`, `rbac.user.created`, `rbac.user.extra_role_assigned` |
+| `remember_me.*` | `remember_me.issued`, `remember_me.authenticated`, `remember_me.invalid_selector`, `remember_me.token_theft_suspected` (`alert`), `remember_me.issue_failed` |
+| `rbac.*` | `rbac.seed.started`, `rbac.seed.completed`, `rbac.seed.error`, `rbac.seed.unsafe_yaml_blocked` (`alert`), `rbac.permission.created`, `rbac.role.created`, `rbac.role_permission.assigned`, `rbac.role_permission.revoked`, `rbac.user.created`, `rbac.user.weak_password`, `rbac.user.extra_role_assigned` |
+| `admin.*` | `admin.user.extra_role_added`, `admin.user.extra_role_removed`, `admin.role.created`, `admin.role.updated`, `admin.role.deleted`, `admin.permission.created`, `admin.role.permission_assigned`, `admin.role.permission_revoked` |
 | `session.*` | `session.expired`, `session.revoked`, `session.regenerated` |
 
 ## Scripts CLI y cron

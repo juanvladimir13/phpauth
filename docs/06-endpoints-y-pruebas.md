@@ -4,18 +4,18 @@
 
 ## Endpoints en `public/`
 
-Todos los endpoints aceptan respuestas JSON si la petición envía la cabecera `Accept: application/json`.
+Todos los endpoints aceptan respuestas JSON (`Content-Type: application/json; charset=utf-8`) si la petición envía la cabecera `Accept: application/json`.
 
 | Ruta | Método | Protección | Descripción |
 |---|---|---|---|
-| `/login.php` | GET, POST | CSRF + RateLimit (`login`) | Inicio de sesión; soporta `remember=1` y cabecera `Retry-After` en `429` |
-| `/register.php` | GET, POST | CSRF + RateLimit (`register`) | Registro con rol dinámico `cliente` y validación `PasswordPolicy` (`minlength` dinámico) |
+| `/login.php` | GET, POST | CSRF + RateLimit (`login`) | Inicio de sesión; soporta `remember=1`, tope de `1024` bytes en password y `Retry-After` en `429` |
+| `/register.php` | GET, POST | CSRF + RateLimit (`register`) | Rate limit antes de validar política; rol dinámico `cliente` y `minlength` dinámico de `PasswordPolicy` |
 | `/logout.php` | POST (GET redirige) | CSRF | Cierra sesión actual, revoca en BD y limpia cookie Remember Me |
 | `/dashboard.php` | GET | `requireLogin` + `requireCan('view_dashboard')` | Panel protegido; ejecuta `refreshSession()` y muestra enlaces según permisos |
-| `/profile.php` | GET, POST | `requireLogin` + CSRF | `action=update_profile`, `update_password`, `logout_all` |
+| `/profile.php` | GET, POST | `requireLogin` + CSRF + RateLimit (`change_password`) | `action=update_profile`, `update_password` (rate limit antes de policy y rechazo `same_password`), `logout_all` |
 | `/forbidden.php` | GET | Pública (403) | Página 403; enlaza a `/dashboard.php` si hay sesión o a `/login.php` |
-| `/admin/users.php` | GET, POST | `requireCan('manage_users')` + CSRF | `assign_role`, `add_extra_role`, `remove_extra_role`, `toggle_active`, `revoke_sessions` |
-| `/admin/roles.php` | GET, POST | `requireCan('manage_roles')` + CSRF | `create_role`, `update_role`, `delete_role`, `create_permission`, `assign_permission`, `revoke_permission` |
+| `/admin/users.php` | GET, POST | `requireCan('manage_users')` + CSRF | Paginación (`?page=N`, `perPage=50`, `pagination` en JSON), `assign_role`, `add_extra_role`/`remove_extra_role` (con check `editable` y auditoría), `toggle_active` (bloquea auto-desactivación), `revoke_sessions` (bloquea auto-revocación) |
+| `/admin/roles.php` | GET, POST | `requireCan('manage_roles')` + CSRF | `create_role`, `update_role`/`delete_role` (protegen `admin` y `cliente`), `create_permission`, `assign_permission`, `revoke_permission` (todos auditados en `FileLogger`) |
 
 ## Pruebas unitarias y de integración
 
@@ -25,7 +25,7 @@ Todos los endpoints aceptan respuestas JSON si la petición envía la cabecera `
 composer test
 ```
 
-Ejecuta `Auth Test Suite` (`161` tests, `509` assertions) con `LOG_ENABLED=false` en `tests/bootstrap.php`.
+Ejecuta `Auth Test Suite` (`171` tests, `544` assertions, incluyendo `SecurityHeadersTest.php`) con `LOG_ENABLED=false` en `tests/bootstrap.php`.
 
 ### Suite de integración (PostgreSQL real)
 
@@ -59,3 +59,6 @@ composer phpcs-fixer   # Auto-corrección PSR-12 en src/
 - **Error 403 CSRF en múltiples pestañas**: el pool CSRF almacena hasta `10` tokens vigentes durante `2` horas. Verifica que `auth/session.php` esté incluido antes de cualquier salida y que las cookies estén habilitadas.
 - **Cookies `secure` en desarrollo local**: en `http://localhost:8013` la cookie se emite con `secure: false` automáticamente; en HTTPS se activa `secure: true`.
 - **IP incorrecta detrás de proxy inverso**: configura `TRUSTED_PROXIES` en `.env` con las IPs exactas del proxy.
+- **Error `El archivo YAML contiene tags PHP no permitidos`**: elimina `!php/object` o `!php/const` del archivo YAML de roles/usuarios.
+- **Error `429` al cambiar contraseña en `profile.php`**: el rate limiter usa `action='change_password'` por IP y `user:<id>` (máx. 5 intentos fallidos / 15 min por defecto).
+- **Error `403` al renombrar o eliminar `admin` o `cliente`**: ambos roles base están protegidos en `public/admin/roles.php` para evitar lockout administrativo o romper el registro público.

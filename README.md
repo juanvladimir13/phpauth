@@ -10,26 +10,29 @@ Un sistema completo de control de acceso seguro para PHP vanilla (sin frameworks
 ## Funcionalidades
 - **Autenticación y política de contraseñas**:
   - Registro, Login, Logout, actualización de perfil y cambio de contraseña.
-  - `PasswordPolicy` centralizada (`minLength`, `maxLength` y complejidad opcional vía `.env`).
-  - Hash con **ARGON2ID** y re-hash automático con `password_needs_rehash()` al iniciar sesión.
-  - `User::$HIDDEN_COLUMNS = ['password_hash']` (aprovecha `Model` v0.2.0) con `User::findByIdWithPassword()` para verificación interna.
+  - `PasswordPolicy` centralizada de alta seguridad por defecto (`minLength=12`, `maxLength=128`, mayúscula, minúscula, número, símbolo y rechazo de contraseñas comunes vía `PASSWORD_REJECT_COMMON`).
+  - Hash con **ARGON2ID**, tope de 1024 bytes en login (anti-DoS), rechazo de contraseña repetida y de usuarios inactivos en `updatePassword()`, y re-hash automático con `password_needs_rehash()` al iniciar sesión.
+  - `User::$HIDDEN_COLUMNS = ['password_hash']` (aprovecha `Model` v0.2.0) con `User::findByIdWithPassword()` para verificación interna; `Auth::refreshSessionUser()` elimina `password_hash` del retorno.
 - **Sesiones activas y "Recordarme"**:
-  - Registro y revocación de sesiones en `phpauth.user_sessions` (rotación segura de `token_hash` al regenerar `session_id`).
+  - Registro y revocación de sesiones en `phpauth.user_sessions` (rotación segura de `token_hash` al regenerar `session_id` y al cambiar contraseña).
   - Invalidación de otras sesiones al cambiar contraseña y opción de **cerrar sesión en todos los dispositivos** (`logoutAllDevices()`).
-  - Tokens persistentes **Remember Me** (`selector:validator` con `hash_equals` y rotación de un solo uso).
+  - Expiración por inactividad (`SESSION_TIMEOUT=3600`) y **expiración absoluta** (`SESSION_ABSOLUTE_TIMEOUT=86400`).
+  - Tokens persistentes **Remember Me** (`selector:validator` con `hash_equals`, rotación de un solo uso, reset de CSRF en auto-login y detección de robo: ante `token_mismatch` revoca todos los tokens del usuario y emite alerta). Al revocar una sesión en BD también limpia la cookie `phpauth_remember`.
 - **Autorización (RBAC extendido + Permisos)**:
   - Soporte de rol principal (`users.role_id`), múltiples roles adicionales (`phpauth.user_roles`) y permisos directos con grant/deny explícito (`phpauth.user_permissions`).
   - CRUD completo en `User`, `Role` y `Permission`.
   - Middleware `Guard` bloqueante (`requireLogin`, `requireRole`, `requireAnyRole`, `requireCan`, `requireAnyPermission`, `requireAllPermissions`) y helpers booleanos no bloqueantes (`check`, `hasRole`, `hasAnyRole`, `can`, `canAny`, `canAll`), además de `refreshSession()`.
-  - Seeder YAML (`AuthManager::seed`) con modo `--sync` (revoca permisos quitados del YAML) y asignación de roles adicionales (`roles: [...]`).
-- **Seguridad Integrada**:
+  - Seeder YAML (`AuthManager::seed`) con bloqueo de tags PHP inseguros (`!php/object` / `!php/const`), `yaml.decode_php=0`, advertencia ante contraseñas débiles, modo `--sync` (revoca permisos quitados del YAML) y asignación de roles adicionales (`roles: [...]`).
+- **Seguridad Integrada (OWASP)**:
+  - **Cabeceras HTTP de seguridad** (`PhpAuth\Controllers\SecurityHeaders`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, `Strict-Transport-Security` (bajo HTTPS) y `Cache-Control: no-store`.
+  - Detección de HTTPS detrás de proxy inverso (`X-Forwarded-Proto`) únicamente si `REMOTE_ADDR` está en `TRUSTED_PROXIES`.
   - Prevención de **SQL Injection** mediante consultas parametrizadas (`pg_query_params`).
   - Prevención de **Session Fixation** (`session_regenerate_id` con rotación de hash en BD).
   - Mitigación de **XSS y CSRF** con sesiones `httponly` y `samesite=Lax`.
   - Pool **CSRF multi-pestaña** (`$_SESSION['csrf_tokens']`, máx. 10 tokens, TTL 2h, FIFO, `hash_equals`).
-  - **Rate Limiting** por acción (`login`, `register`, etc.), IP y usuario, cabecera `Retry-After` en respuestas `429`, limpieza de registros antiguos y soporte configurable de proxies confiables (`TRUSTED_PROXIES`).
-  - Timeout por inactividad de sesión configurable vía `SESSION_TIMEOUT`.
-  - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios, retención (`LOG_RETENTION_DAYS`), niveles configurables, formato `line`/`json`, sanitización CRLF y enmascarado automático de credenciales y tokens.
+  - **Rate Limiting** por acción (`login`, `register`, `change_password`), IP y usuario, cabecera `Retry-After` en respuestas `429`, limpieza de registros antiguos y resolución segura de `X-Forwarded-For` (de derecha a izquierda ignorando `TRUSTED_PROXIES`).
+  - Protección administrativa: impide auto-desactivación/auto-revocación en `admin/users.php` (con paginación y control de `editable`), e impide renombrar o eliminar los roles críticos `admin` y `cliente` en `admin/roles.php`.
+  - Sistema de **logging estructurado** (`PhpAuth\Logging\FileLogger`, estilo PSR-3, sin conflictos con `ext-psr`), con archivos diarios (`0640`), fallback a `error_log()` ante fallos de escritura, retención (`LOG_RETENTION_DAYS`), niveles configurables, formato `line`/`json`, sanitización CRLF, auditoría administrativa y enmascarado automático de credenciales, `session_id`, `selector`, `validator`, `remember` y tokens.
 - **Migraciones y mantenimiento**:
   - Migraciones SQL versionadas en `auth/migrations/` con runner CLI (`scripts/migrate.php`).
   - Script CLI `scripts/maintenance.php` para purga de intentos antiguos, sesiones/tokens expirados y logs vencidos.
@@ -105,10 +108,12 @@ El manual completo para desarrolladores está disponible en **[docs/README.md](d
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | — | Credenciales PostgreSQL |
 | `DB_SSLMODE`, `DB_CONNECT_TIMEOUT`, `DB_STATEMENT_TIMEOUT`, `DB_STRICT_ENV` | opcionales | Parámetros adicionales soportados por `juanvladimir13/postgres-database v0.2.0` |
 | `SESSION_TIMEOUT` | `3600` | Segundos de inactividad antes de expirar la sesión |
+| `SESSION_ABSOLUTE_TIMEOUT` | `86400` | Duración absoluta máxima de la sesión en segundos (24 h) |
 | `REMEMBER_ME_TTL` | `2592000` | Duración en segundos de la cookie "Recordarme" (30 días) |
-| `TRUSTED_PROXIES` | vacío | Lista separada por comas de proxies confiables para `X-Forwarded-For` |
-| `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `8` / `128` | Longitud mínima y máxima de contraseña |
-| `PASSWORD_REQUIRE_UPPER` / `LOWER` / `DIGIT` / `SYMBOL` | `false` | Reglas opcionales de complejidad |
+| `TRUSTED_PROXIES` | vacío | Lista separada por comas de proxies confiables para `X-Forwarded-For` y `X-Forwarded-Proto` |
+| `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `12` / `128` | Longitud mínima y máxima de contraseña |
+| `PASSWORD_REQUIRE_UPPER` / `LOWER` / `DIGIT` / `SYMBOL` | `true` | Reglas de complejidad de contraseña |
+| `PASSWORD_REJECT_COMMON` | `true` | Rechaza contraseñas comunes o fáciles de adivinar |
 | `LOG_ENABLED` | `true` | Activa/desactiva logging (`false`, `0`, `off`, `no` usan `NullLogger`) |
 | `LOG_PATH` | `logs` | Directorio de salida |
 | `LOG_CHANNEL` | `phpauth` | Prefijo del archivo y nombre del canal |
@@ -119,7 +124,7 @@ El manual completo para desarrolladores está disponible en **[docs/README.md](d
 ## Verificación y Calidad de Código
 
 ```bash
-composer test          # Ejecuta las 161 pruebas unitarias (509 assertions)
+composer test          # Ejecuta las 171 pruebas unitarias (544 assertions)
 composer phpstan       # Análisis estático nivel 6 en src/ y tests/ (PHPStan ^2.1)
 composer psalm         # Análisis estático nivel 8 en src/ (Psalm ^6.15)
 composer phpcs-detail  # Verificación de estilo PSR-12 en src/
