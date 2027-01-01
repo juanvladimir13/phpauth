@@ -2,6 +2,7 @@
 
 namespace PhpAuth\Rbac;
 
+use PhpAuth\Controllers\PasswordPolicy;
 use PhpAuth\Logging\LoggerInterface;
 use PhpAuth\Logging\NullLogger;
 use PhpAuth\Models\Role;
@@ -64,7 +65,32 @@ class AuthManager
             throw new \RuntimeException($message);
         }
 
-        $config = yaml_parse_file($yamlFilePath);
+        $rawYaml = file_get_contents($yamlFilePath);
+        if ($rawYaml === false) {
+            $message = 'No se pudo leer el archivo YAML.';
+            $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
+            throw new \RuntimeException($message);
+        }
+
+        if (preg_match('/!php\/object\b|!php\/const\b/i', $rawYaml) === 1) {
+            $message = 'El archivo YAML contiene tags PHP no permitidos (!php/object o !php/const).';
+            $this->logger->alert('rbac.seed.unsafe_yaml_blocked', ['file' => $yamlFilePath]);
+            throw new \RuntimeException($message);
+        }
+
+        $previousDecodePhp = ini_get('yaml.decode_php');
+        if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
+            @ini_set('yaml.decode_php', '0');
+        }
+
+        try {
+            $config = yaml_parse($rawYaml);
+        } finally {
+            if ($previousDecodePhp !== false && $previousDecodePhp !== '0') {
+                @ini_set('yaml.decode_php', $previousDecodePhp);
+            }
+        }
+
         if ($config === false || !is_array($config)) {
             $message = 'No se pudo parsear el archivo YAML o el formato es incorrecto.';
             $this->logger->error('rbac.seed.error', ['file' => $yamlFilePath, 'message' => $message]);
@@ -308,6 +334,19 @@ class AuthManager
                 ]);
                 $this->log("  [SKIP] Email '{$email}' ya existe (id={$existingEmail['id']})\n", $verbose);
                 continue;
+            }
+
+            $policyErrors = PasswordPolicy::fromEnvironment()->validate($password);
+            if ($policyErrors !== []) {
+                $this->logger->warning('rbac.user.weak_password', [
+                    'username' => $username,
+                    'role' => $roleName,
+                    'errors' => $policyErrors,
+                ]);
+                $this->log(
+                    "  [WARN] La contraseña del usuario '{$username}' no cumple la política de seguridad.\n",
+                    $verbose
+                );
             }
 
             $hash = User::passwordToHash($password);

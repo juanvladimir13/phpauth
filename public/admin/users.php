@@ -5,12 +5,15 @@ require_once __DIR__ . '/../../auth/session.php';
 
 use PhpAuth\AuthRbac;
 use PhpAuth\Controllers\Guard;
+use PhpAuth\Controllers\RateLimiter;
+use PhpAuth\Models\User;
 
 $manager = AuthRbac::getInstance();
 $manager->guard()->requireCan('manage_users', '/forbidden.php', '/login.php');
 $manager->guard()->refreshSession();
 
 $isApi = Guard::isJsonRequest();
+$currentUserId = (int)($_SESSION['user_id'] ?? 0);
 $userModel = $manager->rbac()->getUserModel();
 $roleModel = $manager->rbac()->getRoleModel();
 $error = '';
@@ -22,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
@@ -46,7 +49,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'add_extra_role') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
-            if ($roleId > 0 && $userModel->addRole($targetUserId, $roleId)) {
+            $targetUser = $userModel->find($targetUserId);
+            if ($roleId <= 0 || empty($targetUser)) {
+                $error = 'Usuario o rol inválido.';
+                $statusCode = 400;
+            } elseif (array_key_exists('editable', $targetUser) && !User::isActiveValue($targetUser['editable'])) {
+                $error = 'Este usuario no es editable.';
+                $statusCode = 403;
+            } elseif ($userModel->addRole($targetUserId, $roleId)) {
+                $manager->logger()->notice('admin.user.extra_role_added', [
+                    'actor_user_id' => $currentUserId,
+                    'target_user_id' => $targetUserId,
+                    'role_id' => $roleId,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Rol adicional asignado.';
             } else {
                 $error = 'No se pudo asignar el rol adicional.';
@@ -54,7 +70,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'remove_extra_role') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
-            if ($roleId > 0 && $userModel->removeRole($targetUserId, $roleId)) {
+            $targetUser = $userModel->find($targetUserId);
+            if ($roleId <= 0 || empty($targetUser)) {
+                $error = 'Usuario o rol inválido.';
+                $statusCode = 400;
+            } elseif (array_key_exists('editable', $targetUser) && !User::isActiveValue($targetUser['editable'])) {
+                $error = 'Este usuario no es editable.';
+                $statusCode = 403;
+            } elseif ($userModel->removeRole($targetUserId, $roleId)) {
+                $manager->logger()->notice('admin.user.extra_role_removed', [
+                    'actor_user_id' => $currentUserId,
+                    'target_user_id' => $targetUserId,
+                    'role_id' => $roleId,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Rol adicional removido.';
             } else {
                 $error = 'No se pudo remover el rol adicional.';
@@ -62,15 +91,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'toggle_active') {
             $active = isset($_POST['activo']) && $_POST['activo'] === '1';
-            if ($manager->auth()->setUserActive($targetUserId, $active)) {
+            if ($targetUserId === $currentUserId && !$active) {
+                $error = 'No puedes desactivar tu propia cuenta.';
+                $statusCode = 400;
+            } elseif ($manager->auth()->setUserActive($targetUserId, $active)) {
                 $success = $active ? 'Usuario activado.' : 'Usuario desactivado y sesiones revocadas.';
             } else {
                 $error = 'No se pudo cambiar el estado del usuario.';
                 $statusCode = 400;
             }
         } elseif ($action === 'revoke_sessions') {
-            $manager->auth()->logoutAllDevices($targetUserId);
-            $success = 'Todas las sesiones del usuario fueron revocadas.';
+            if ($targetUserId === $currentUserId) {
+                $error = 'Para cerrar tus propias sesiones usa la opción en Mi Perfil.';
+                $statusCode = 400;
+            } else {
+                $manager->auth()->logoutAllDevices($targetUserId);
+                $success = 'Todas las sesiones del usuario fueron revocadas.';
+            }
         } else {
             $error = 'Acción no válida.';
             $statusCode = 400;
@@ -83,7 +120,7 @@ $roles = $roleModel->listRoles();
 
 if ($isApi) {
     http_response_code($statusCode);
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'message' => $success !== '' ? $success : null,
         'error' => $error !== '' ? $error : null,

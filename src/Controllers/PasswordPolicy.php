@@ -4,20 +4,46 @@ namespace PhpAuth\Controllers;
 
 class PasswordPolicy
 {
+    /** @var array<int, string> */
+    private const COMMON_PASSWORDS = [
+        'password',
+        'password1',
+        'password123',
+        'password123!',
+        'p@ssword123',
+        'p@ssw0rd',
+        '12345678',
+        '123456789',
+        '1234567890',
+        '123456789012',
+        'qwerty123',
+        'qwertyuiop',
+        'admin123',
+        'admin123!',
+        'administrator',
+        'letmein123',
+        'welcome123',
+        'changeme123',
+        'iloveyou123',
+        'abc123456',
+    ];
+
     private int $minLength;
     private int $maxLength;
     private bool $requireUppercase;
     private bool $requireLowercase;
     private bool $requireDigit;
     private bool $requireSymbol;
+    private bool $rejectCommonPasswords;
 
     public function __construct(
-        int $minLength = 8,
+        int $minLength = 12,
         int $maxLength = 128,
-        bool $requireUppercase = false,
-        bool $requireLowercase = false,
-        bool $requireDigit = false,
-        bool $requireSymbol = false
+        bool $requireUppercase = true,
+        bool $requireLowercase = true,
+        bool $requireDigit = true,
+        bool $requireSymbol = true,
+        bool $rejectCommonPasswords = true
     ) {
         $this->minLength = max(1, $minLength);
         $this->maxLength = max($this->minLength, $maxLength);
@@ -25,6 +51,7 @@ class PasswordPolicy
         $this->requireLowercase = $requireLowercase;
         $this->requireDigit = $requireDigit;
         $this->requireSymbol = $requireSymbol;
+        $this->rejectCommonPasswords = $rejectCommonPasswords;
     }
 
     public static function fromEnvironment(?string $envFile = null): self
@@ -34,16 +61,17 @@ class PasswordPolicy
         $minRaw = self::resolveEnv('PASSWORD_MIN_LENGTH', $envVars);
         $maxRaw = self::resolveEnv('PASSWORD_MAX_LENGTH', $envVars);
 
-        $minLength = (is_numeric($minRaw) && (int)$minRaw > 0) ? (int)$minRaw : 8;
+        $minLength = (is_numeric($minRaw) && (int)$minRaw > 0) ? (int)$minRaw : 12;
         $maxLength = (is_numeric($maxRaw) && (int)$maxRaw > 0) ? (int)$maxRaw : 128;
 
         return new self(
             minLength: $minLength,
             maxLength: $maxLength,
-            requireUppercase: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_UPPER', $envVars)),
-            requireLowercase: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_LOWER', $envVars)),
-            requireDigit: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_DIGIT', $envVars)),
-            requireSymbol: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_SYMBOL', $envVars)),
+            requireUppercase: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_UPPER', $envVars), true),
+            requireLowercase: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_LOWER', $envVars), true),
+            requireDigit: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_DIGIT', $envVars), true),
+            requireSymbol: self::toBool(self::resolveEnv('PASSWORD_REQUIRE_SYMBOL', $envVars), true),
+            rejectCommonPasswords: self::toBool(self::resolveEnv('PASSWORD_REJECT_COMMON', $envVars), true),
         );
     }
 
@@ -89,6 +117,10 @@ class PasswordPolicy
             $errors[] = 'La contraseña debe incluir al menos un símbolo.';
         }
 
+        if ($this->rejectCommonPasswords && self::isCommonPassword($password)) {
+            $errors[] = 'La contraseña es demasiado común o fácil de adivinar.';
+        }
+
         return $errors;
     }
 
@@ -97,10 +129,15 @@ class PasswordPolicy
         return $this->validate($password) === [];
     }
 
-    private static function toBool(?string $value): bool
+    public static function isCommonPassword(string $password): bool
+    {
+        return in_array(strtolower(trim($password)), self::COMMON_PASSWORDS, true);
+    }
+
+    private static function toBool(?string $value, bool $default = false): bool
     {
         if ($value === null) {
-            return false;
+            return $default;
         }
 
         return in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true);

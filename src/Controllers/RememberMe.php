@@ -86,10 +86,15 @@ class RememberMe
         $storedHash = is_string($record['validator_hash'] ?? null) ? $record['validator_hash'] : '';
         $computedHash = hash('sha256', $validator);
         if ($storedHash === '' || !hash_equals($storedHash, $computedHash)) {
-            $this->rememberToken->deleteBySelector($selector);
+            $userId = (int)($record['user_id'] ?? 0);
+            if ($userId > 0) {
+                $this->rememberToken->deleteAllForUser($userId);
+            } else {
+                $this->rememberToken->deleteBySelector($selector);
+            }
             $this->clearCookie();
-            $this->logger->warning('remember_me.token_mismatch', [
-                'user_id' => (int)($record['user_id'] ?? 0),
+            $this->logger->alert('remember_me.token_theft_suspected', [
+                'user_id' => $userId,
             ]);
             return null;
         }
@@ -143,8 +148,7 @@ class RememberMe
             return;
         }
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
-            || (($_SERVER['SERVER_PORT'] ?? null) == 443);
+        $isHttps = SecurityHeaders::isHttps();
 
         setcookie(self::COOKIE_NAME, $value, [
             'expires' => $expires,

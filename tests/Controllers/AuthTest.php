@@ -154,7 +154,7 @@ class AuthTest extends TestCase
                 $this->equalTo('newuser'),
                 $this->equalTo('new@example.com'),
                 $this->callback(function (string $hash): bool {
-                    return password_verify('secret123', $hash);
+                    return password_verify('Str0ng!Secret#1', $hash);
                 }),
                 $this->equalTo(2)
             )
@@ -162,7 +162,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->register('newuser', 'new@example.com', 'secret123', 2);
+        $result = $this->auth->register('newuser', 'new@example.com', 'Str0ng!Secret#1', 2);
 
         $this->assertTrue($result);
     }
@@ -176,7 +176,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->register('failuser', 'fail@example.com', 'secret123', 1);
+        $result = $this->auth->register('failuser', 'fail@example.com', 'Str0ng!Secret#1', 1);
 
         $this->assertFalse($result);
     }
@@ -289,7 +289,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
+        $result = $this->auth->updatePassword(1, 'old', 'N3w!Pass#2026');
         $this->assertFalse($result);
     }
 
@@ -325,7 +325,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'wrong', 'newpassword1');
+        $result = $this->auth->updatePassword(1, 'wrong', 'N3w!Pass#2026');
         $this->assertFalse($result);
     }
 
@@ -341,14 +341,14 @@ class AuthTest extends TestCase
             ->with(
                 $this->equalTo(1),
                 $this->callback(function (string $hash): bool {
-                    return password_verify('newpassword1', $hash);
+                    return password_verify('N3w!Pass#2026', $hash);
                 })
             )
             ->willReturn(true);
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
+        $result = $this->auth->updatePassword(1, 'old', 'N3w!Pass#2026');
         $this->assertTrue($result);
     }
 
@@ -365,7 +365,7 @@ class AuthTest extends TestCase
 
         $this->auth = new Auth($userMock);
 
-        $result = $this->auth->updatePassword(1, 'old', 'newpassword1');
+        $result = $this->auth->updatePassword(1, 'old', 'N3w!Pass#2026');
         $this->assertFalse($result);
     }
 
@@ -375,7 +375,7 @@ class AuthTest extends TestCase
             session_start();
         }
         $logger = new InMemoryLogger();
-        $password = 'super-secret-pass';
+        $password = 'Sup3r!Secret#2026';
 
         $userMock = $this->createMock(User::class);
         $userMock->method('findByUsername')
@@ -408,7 +408,7 @@ class AuthTest extends TestCase
         $this->assertFalse($auth->login('maria', 'wrong-pass'));
         $this->assertTrue($auth->register('maria2', 'maria2@example.com', $password, 2));
         $this->assertTrue($auth->updateUser(9, ['username' => 'maria_new']));
-        $this->assertTrue($auth->updatePassword(9, $password, 'new-secret-pass'));
+        $this->assertTrue($auth->updatePassword(9, $password, 'N3w!Secret#2026'));
         $auth->logout();
 
         $this->assertTrue($logger->hasRecord('info', 'auth.login.success'));
@@ -421,7 +421,7 @@ class AuthTest extends TestCase
         $encoded = (string)json_encode($logger->records());
         $this->assertStringNotContainsString($password, $encoded);
         $this->assertStringNotContainsString('wrong-pass', $encoded);
-        $this->assertStringNotContainsString('new-secret-pass', $encoded);
+        $this->assertStringNotContainsString('N3w!Secret#2026', $encoded);
     }
 
     public function testAdminUpdateUserAllowsRoleIdAndDeactivationRevokesSessions(): void
@@ -488,5 +488,47 @@ class AuthTest extends TestCase
         $this->assertFalse($auth->updateUser(4, ['activo' => false]));
         $this->assertFalse($auth->updateUser(4, ['editable' => false]));
         $this->assertFalse($auth->updateUser(4, ['role_id' => 1]));
+    }
+
+    public function testLoginRejectsOverlongPassword(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('findByUsername');
+
+        $auth = new Auth($userMock);
+        $this->assertFalse($auth->login('juan', str_repeat('a', 1025)));
+    }
+
+    public function testUpdatePasswordRejectsSamePassword(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->never())->method('findByIdWithPassword');
+
+        $auth = new Auth($userMock);
+        $this->assertFalse($auth->updatePassword(4, 'Str0ng!Pass2026', 'Str0ng!Pass2026'));
+    }
+
+    public function testRefreshSessionUserStripsPasswordHash(): void
+    {
+        $userMock = $this->createMock(User::class);
+        $userMock->expects($this->once())
+            ->method('find')
+            ->with(8)
+            ->willReturn(['id' => 8, 'username' => 'sofia']);
+        $userMock->expects($this->once())
+            ->method('findByUsername')
+            ->with('sofia')
+            ->willReturn([
+                'id' => 8,
+                'username' => 'sofia',
+                'role_name' => 'editor',
+                'password_hash' => '$argon2id$secret',
+            ]);
+
+        $auth = new Auth($userMock);
+        $result = $auth->refreshSessionUser(8);
+
+        $this->assertNotNull($result);
+        $this->assertArrayNotHasKey('password_hash', $result);
     }
 }

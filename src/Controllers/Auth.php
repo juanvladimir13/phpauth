@@ -12,6 +12,7 @@ class Auth
     private const UPDATABLE_FIELDS = ['username', 'email', 'celular'];
     private const ADMIN_UPDATABLE_FIELDS = ['username', 'email', 'celular', 'activo', 'editable', 'role_id'];
 
+    private const MAX_LOGIN_PASSWORD_BYTES = 1024;
     private const DUMMY_PASSWORD_HASH =
         '$argon2id$v=19$m=65536,t=4,p=1$Zms0OFQ2MXR2REYzWm50Sg$olHFZ+zcdIemQ6zLD1XzHO96n4BLJWFRoAvhxDxEiXE';
 
@@ -54,6 +55,15 @@ class Auth
     public function login(string $username, string $password, bool $remember = false): bool
     {
         $ip = $this->clientIp();
+        if (strlen($password) > self::MAX_LOGIN_PASSWORD_BYTES) {
+            $this->logger->warning('auth.login.failed', [
+                'reason' => 'password_too_long',
+                'username' => $username,
+                'ip' => $ip,
+            ]);
+            return false;
+        }
+
         $user = $this->user->findByUsername($username);
         if ($user === null) {
             $_ = User::passwordHashVerify($password, self::DUMMY_PASSWORD_HASH);
@@ -90,6 +100,8 @@ class Auth
 
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
+            $_SESSION['session_created_at'] = time();
+            $_SESSION['last_regeneration'] = time();
         }
 
         Csrf::reset();
@@ -273,6 +285,14 @@ class Auth
             return false;
         }
 
+        if ($passwordNew === $passwordOld) {
+            $this->logger->warning('auth.password.update_rejected', [
+                'user_id' => $userId,
+                'reason' => 'same_password',
+            ]);
+            return false;
+        }
+
         $user = $this->user->findByIdWithPassword($userId);
         if ($user === null) {
             $this->logger->warning('auth.password.update_rejected', [
@@ -347,6 +367,7 @@ class Auth
             $withRole = $this->user->findByUsername($username);
             if ($withRole !== null) {
                 $_SESSION['role'] = $withRole['role_name'] ?? null;
+                unset($withRole['password_hash']);
                 return $withRole;
             }
         }

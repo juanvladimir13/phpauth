@@ -143,25 +143,25 @@ $usersConfig = [
     [
         'username' => 'juan_admin',
         'email'    => 'juan_admin@example.com',
-        'password' => 'password123',
+        'password' => 'Adm!n#2026$Secure',
         'role'     => 'admin',
     ],
     [
         'username' => 'ana_editor',
         'email'    => 'ana_editor@example.com',
-        'password' => 'password123',
+        'password' => 'Ed!t0r#2026$Secure',
         'role'     => 'editor',
     ],
     [
         'username' => 'luis_author',
         'email'    => 'luis_author@example.com',
-        'password' => 'password123',
+        'password' => 'Auth0r#2026$Secure',
         'role'     => 'author',
     ],
     [
         'username' => 'carlos_analyst',
         'email'    => 'carlos_analyst@example.com',
-        'password' => 'password123',
+        'password' => 'An@lyst#2026$Secure',
         'role'     => 'analyst',
     ],
 ];

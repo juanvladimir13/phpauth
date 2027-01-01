@@ -5,6 +5,7 @@ require_once __DIR__ . '/../auth/session.php';
 
 use PhpAuth\AuthRbac;
 use PhpAuth\Controllers\Guard;
+use PhpAuth\Controllers\RateLimiter;
 
 $manager = AuthRbac::getInstance();
 $manager->guard()->requireLogin('/login.php');
@@ -22,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
@@ -46,14 +47,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'update_password') {
             $oldPassword = is_string($_POST['password_old'] ?? null) ? $_POST['password_old'] : '';
             $newPassword = is_string($_POST['password_new'] ?? null) ? $_POST['password_new'] : '';
+            $ip = RateLimiter::resolveClientIp();
+            $rateKey = 'user:' . $userId;
+            $rateLimiter = $manager->rateLimiter();
             $policyErrors = $manager->auth()->getPasswordPolicy()->validate($newPassword);
 
-            if ($policyErrors !== []) {
+            if ($rateLimiter->isLockedOut($ip, 'change_password')
+                || $rateLimiter->isUserLockedOut($rateKey, 'change_password')
+            ) {
+                $retryAfter = max(
+                    $rateLimiter->remainingLockoutSeconds($ip, 'change_password'),
+                    $rateLimiter->remainingUserLockoutSeconds($rateKey, 'change_password')
+                );
+                if ($retryAfter > 0 && !headers_sent()) {
+                    header('Retry-After: ' . $retryAfter);
+                }
+                $error = 'Demasiados intentos de cambio de contraseña. Por favor, intenta más tarde.';
+                $statusCode = 429;
+            } elseif ($policyErrors !== []) {
                 $error = implode(' ', $policyErrors);
                 $statusCode = 400;
+            } elseif ($newPassword === $oldPassword) {
+                $error = 'La nueva contraseña debe ser diferente a la actual.';
+                $statusCode = 400;
             } elseif ($manager->auth()->updatePassword($userId, $oldPassword, $newPassword)) {
+                $rateLimiter->recordAttempt($rateKey, $ip, true, 'change_password');
                 $success = 'Contraseña actualizada. Se cerraron las demás sesiones activas.';
             } else {
+                $rateLimiter->recordAttempt($rateKey, $ip, false, 'change_password');
                 $error = 'No se pudo actualizar la contraseña. Verifica tu contraseña actual.';
                 $statusCode = 400;
             }
@@ -61,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $manager->auth()->logoutAllDevices($userId);
             $manager->auth()->logout();
             if ($isApi) {
-                header('Content-Type: application/json');
+                header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['message' => 'Se cerraron todas las sesiones.']);
                 exit;
             }

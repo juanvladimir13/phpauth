@@ -30,6 +30,10 @@ class FileLogger extends AbstractLogger
         'authorization',
         'cookie',
         'api_key',
+        'session_id',
+        'validator',
+        'selector',
+        'remember',
     ];
 
     /** @var array<int, string> */
@@ -42,6 +46,10 @@ class FileLogger extends AbstractLogger
         'api-key',
         'authorization',
         'cookie',
+        'session_id',
+        'validator',
+        'selector',
+        'remember',
     ];
 
     /** @var array<int, string> */
@@ -227,10 +235,21 @@ class FileLogger extends AbstractLogger
         }
 
         if (!is_dir($this->directory) && !@mkdir($this->directory, 0750, true) && !is_dir($this->directory)) {
+            error_log('phpauth FileLogger: no se pudo crear el directorio de logs: ' . $this->directory);
             return;
         }
 
-        @file_put_contents($this->getCurrentLogFile(), $entry, FILE_APPEND | LOCK_EX);
+        $logFile = $this->getCurrentLogFile();
+        $isNewFile = !file_exists($logFile);
+        $written = @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
+        if ($written === false) {
+            error_log('phpauth FileLogger: no se pudo escribir en el archivo de log: ' . $logFile);
+            return;
+        }
+
+        if ($isNewFile) {
+            @chmod($logFile, 0640);
+        }
     }
 
     /**

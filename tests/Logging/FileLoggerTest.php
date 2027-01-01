@@ -210,6 +210,28 @@ class FileLoggerTest extends TestCase
         }
     }
 
+    public function testRedactsExtendedSensitiveKeys(): void
+    {
+        $logger = new FileLogger($this->tempDir, 'sec', LogLevel::INFO, 'json');
+        $logger->info('event', [
+            'session_id' => 'abc123',
+            'selector' => 'sel456',
+            'validator' => 'val789',
+            'remember' => 'rem000',
+            'username' => 'juan',
+        ]);
+
+        $content = file_get_contents($logger->getCurrentLogFile());
+        $this->assertIsString($content);
+        $decoded = json_decode(trim($content), true);
+        $this->assertIsArray($decoded);
+        $this->assertSame('[REDACTED]', $decoded['context']['session_id']);
+        $this->assertSame('[REDACTED]', $decoded['context']['selector']);
+        $this->assertSame('[REDACTED]', $decoded['context']['validator']);
+        $this->assertSame('[REDACTED]', $decoded['context']['remember']);
+        $this->assertSame('juan', $decoded['context']['username']);
+    }
+
     public function testPruneOldLogsDeletesExpiredFilesOnly(): void
     {
         mkdir($this->tempDir, 0750, true);

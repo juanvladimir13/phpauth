@@ -5,12 +5,15 @@ require_once __DIR__ . '/../../auth/session.php';
 
 use PhpAuth\AuthRbac;
 use PhpAuth\Controllers\Guard;
+use PhpAuth\Controllers\RateLimiter;
 
 $manager = AuthRbac::getInstance();
 $manager->guard()->requireCan('manage_roles', '/forbidden.php', '/login.php');
 $manager->guard()->refreshSession();
 
 $isApi = Guard::isJsonRequest();
+$actorUserId = (int)($_SESSION['user_id'] ?? 0);
+$protectedRoles = ['admin', 'cliente'];
 $roleModel = $manager->rbac()->getRoleModel();
 $permModel = $manager->rbac()->getPermModel();
 $error = '';
@@ -22,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
@@ -36,7 +39,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($name === '' || mb_strlen($name) > 50) {
                 $error = 'Nombre de rol inválido.';
                 $statusCode = 400;
-            } elseif ($roleModel->create($name) !== 0) {
+            } elseif (($newRoleId = $roleModel->create($name)) !== 0) {
+                $manager->logger()->notice('admin.role.created', [
+                    'actor_user_id' => $actorUserId,
+                    'role_id' => $newRoleId,
+                    'name' => $name,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Rol creado correctamente.';
                 $statusCode = 201;
             } else {
@@ -50,6 +59,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Datos de rol inválidos.';
                 $statusCode = 400;
             } elseif ($roleModel->updateRole($roleId, $name)) {
+                $manager->logger()->notice('admin.role.updated', [
+                    'actor_user_id' => $actorUserId,
+                    'role_id' => $roleId,
+                    'name' => $name,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Rol actualizado.';
             } else {
                 $error = 'No se pudo actualizar el rol.';
@@ -57,7 +72,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'delete_role') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
-            if ($roleId > 0 && $roleModel->deleteRole($roleId)) {
+            $roleRow = $roleId > 0 ? $roleModel->find($roleId) : [];
+            $roleName = is_string($roleRow['name'] ?? null) ? $roleRow['name'] : '';
+            if ($roleId <= 0 || empty($roleRow)) {
+                $error = 'Rol inválido.';
+                $statusCode = 400;
+            } elseif (in_array($roleName, $protectedRoles, true)) {
+                $error = 'No se puede eliminar un rol crítico del sistema.';
+                $statusCode = 403;
+            } elseif ($roleModel->deleteRole($roleId)) {
+                $manager->logger()->notice('admin.role.deleted', [
+                    'actor_user_id' => $actorUserId,
+                    'role_id' => $roleId,
+                    'name' => $roleName,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Rol eliminado.';
             } else {
                 $error = 'No se pudo eliminar el rol.';
@@ -68,7 +97,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($name === '' || mb_strlen($name) > 50) {
                 $error = 'Nombre de permiso inválido.';
                 $statusCode = 400;
-            } elseif ($permModel->create($name) !== 0) {
+            } elseif (($newPermId = $permModel->create($name)) !== 0) {
+                $manager->logger()->notice('admin.permission.created', [
+                    'actor_user_id' => $actorUserId,
+                    'permission_id' => $newPermId,
+                    'name' => $name,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Permiso creado correctamente.';
                 $statusCode = 201;
             } else {
@@ -79,6 +114,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
             $permId = is_numeric($_POST['permission_id'] ?? null) ? (int)$_POST['permission_id'] : 0;
             if ($roleId > 0 && $permId > 0 && $roleModel->assignPermission($roleId, $permId)) {
+                $manager->logger()->notice('admin.role.permission_assigned', [
+                    'actor_user_id' => $actorUserId,
+                    'role_id' => $roleId,
+                    'permission_id' => $permId,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Permiso asignado al rol.';
             } else {
                 $error = 'No se pudo asignar el permiso.';
@@ -88,6 +129,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $roleId = is_numeric($_POST['role_id'] ?? null) ? (int)$_POST['role_id'] : 0;
             $permId = is_numeric($_POST['permission_id'] ?? null) ? (int)$_POST['permission_id'] : 0;
             if ($roleId > 0 && $permId > 0 && $roleModel->revokePermission($roleId, $permId)) {
+                $manager->logger()->notice('admin.role.permission_revoked', [
+                    'actor_user_id' => $actorUserId,
+                    'role_id' => $roleId,
+                    'permission_id' => $permId,
+                    'ip' => RateLimiter::resolveClientIp(),
+                ]);
                 $success = 'Permiso revocado del rol.';
             } else {
                 $error = 'No se pudo revocar el permiso.';
@@ -110,7 +157,7 @@ foreach ($roles as $r) {
 
 if ($isApi) {
     http_response_code($statusCode);
-    header('Content-Type: application/json');
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'message' => $success !== '' ? $success : null,
         'error' => $error !== '' ? $error : null,

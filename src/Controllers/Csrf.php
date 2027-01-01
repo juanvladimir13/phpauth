@@ -40,7 +40,9 @@ class Csrf
         self::writePool($pool);
 
         $uri = is_string($_SERVER['REQUEST_URI'] ?? null) ? $_SERVER['REQUEST_URI'] : null;
-        $ip = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null;
+        $ip = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+            ? RateLimiter::resolveClientIp()
+            : null;
 
         if ($pool === []) {
             $logger?->warning('csrf.verification_failed', [

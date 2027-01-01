@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AuthRbac::csrfVerify($csrfToken)) {
         http_response_code(403);
         if ($isApi) {
-            header('Content-Type: application/json');
+            header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'Token CSRF inválido.']);
             exit;
         }
@@ -37,6 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($username === '' || $password === '') {
         $error = 'Usuario y contraseña son obligatorios.';
         $statusCode = 400;
+    } elseif (strlen($password) > 1024) {
+        $error = 'Credenciales incorrectas.';
+        $statusCode = 401;
     } elseif ($manager->rateLimiter()->isLockedOut($ip) || $manager->rateLimiter()->isUserLockedOut($username)) {
         $retryAfter = max(
             $manager->rateLimiter()->remainingLockoutSeconds($ip),
@@ -52,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $manager->rateLimiter()->recordAttempt($username, $ip, true);
             if ($isApi) {
                 http_response_code(200);
-                header('Content-Type: application/json');
+                header('Content-Type: application/json; charset=utf-8');
                 echo json_encode([
                     'message' => 'Inicio de sesión exitoso',
                     'user' => [

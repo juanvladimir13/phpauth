@@ -318,7 +318,7 @@ YAML;
         file_put_contents(
             $tempFile,
             "roles:\n  admin: []\n  editor: []\nusers:\n"
-            . "  - username: juan\n    email: juan@example.com\n    password: password123\n"
+            . "  - username: juan\n    email: juan@example.com\n    password: \"Str0ng!Pass2026\"\n"
             . "    role: admin\n    roles:\n      - editor\n"
         );
 
@@ -341,6 +341,25 @@ YAML;
 
         $manager = new AuthManager($roleMock, $this->createMock(Permission::class), $userMock);
 
+        try {
+            $manager->seed($tempFile, verbose: false);
+        } finally {
+            unlink($tempFile);
+        }
+    }
+
+    public function testSeedRejectsUnsafePhpYamlTags(): void
+    {
+        $tempFile = tempnam(sys_get_temp_dir(), 'rbac_unsafe_');
+        file_put_contents($tempFile, "roles:\n  evil: !php/object \"O:8:\\\"stdClass\\\":0:{}\"\n");
+
+        $manager = new AuthManager(
+            $this->createMock(Role::class),
+            $this->createMock(Permission::class),
+            $this->createMock(User::class)
+        );
+
+        $this->expectException(\RuntimeException::class);
         try {
             $manager->seed($tempFile, verbose: false);
         } finally {

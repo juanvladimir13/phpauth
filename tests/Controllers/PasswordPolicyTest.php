@@ -7,13 +7,16 @@ use PHPUnit\Framework\TestCase;
 
 class PasswordPolicyTest extends TestCase
 {
-    public function testDefaultPolicyValidatesMinAndMaxLength(): void
+    public function testDefaultPolicyValidatesMinMaxComplexityAndCommonPasswords(): void
     {
         $policy = new PasswordPolicy();
 
+        $this->assertSame(12, $policy->getMinLength());
         $this->assertFalse($policy->isValid('short'));
-        $this->assertTrue($policy->isValid('validpass123'));
-        $this->assertFalse($policy->isValid(str_repeat('a', 129)));
+        $this->assertFalse($policy->isValid('validpass123'));
+        $this->assertFalse($policy->isValid('password123'));
+        $this->assertTrue($policy->isValid('Str0ng!Pass2026'));
+        $this->assertFalse($policy->isValid(str_repeat('A1a!', 33)));
     }
 
     public function testStrictPolicyReportsAllMissingRequirements(): void
@@ -38,7 +41,9 @@ class PasswordPolicyTest extends TestCase
         $envFile = sys_get_temp_dir() . '/phpauth_policy_' . uniqid() . '.env';
         file_put_contents(
             $envFile,
-            "PASSWORD_MIN_LENGTH=12\nPASSWORD_MAX_LENGTH=32\nPASSWORD_REQUIRE_UPPER=true\nPASSWORD_REQUIRE_DIGIT=true\n"
+            "PASSWORD_MIN_LENGTH=12\nPASSWORD_MAX_LENGTH=32\n"
+            . "PASSWORD_REQUIRE_UPPER=true\nPASSWORD_REQUIRE_DIGIT=true\n"
+            . "PASSWORD_REQUIRE_SYMBOL=false\n"
         );
 
         try {

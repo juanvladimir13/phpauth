@@ -63,7 +63,7 @@ class RememberMeTest extends TestCase
         $this->assertSame('ana', $user['username']);
     }
 
-    public function testConsumeDeletesSelectorOnValidatorMismatch(): void
+    public function testConsumeRevokesAllTokensForUserOnValidatorMismatch(): void
     {
         $selector = str_repeat('c', 32);
         $cookie = $selector . ':' . str_repeat('d', 64);
@@ -77,13 +77,13 @@ class RememberMeTest extends TestCase
                 'selector' => $selector,
                 'validator_hash' => hash('sha256', str_repeat('e', 64)),
             ]);
-        $tokenModel->expects($this->once())->method('deleteBySelector')->with($selector)->willReturn(true);
+        $tokenModel->expects($this->once())->method('deleteAllForUser')->with(5)->willReturn(2);
 
         $logger = new InMemoryLogger();
         $rememberMe = new RememberMe($tokenModel, $this->createMock(User::class), $logger, 3600);
 
         $this->assertNull($rememberMe->consume($cookie));
-        $this->assertTrue($logger->hasRecord('warning', 'remember_me.token_mismatch'));
+        $this->assertTrue($logger->hasRecord('alert', 'remember_me.token_theft_suspected'));
     }
 
     public function testForgetAllForUserDelegatesToModel(): void
